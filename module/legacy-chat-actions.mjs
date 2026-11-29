@@ -28,7 +28,7 @@ function responseChallenge(message) {
   const challenge = flags?.challenge;
   if (!challenge || flags.rollUndo?.undone || flags.challengeResponse) return null;
   // Old releases used to attach an implicit challenge to a completed roll.
-  return challenge.target || !message.content?.includes('rg-chat-roll-pipeline') ? challenge : null;
+  return challenge.target || challenge.kind === "npcObstacle" || !message.content?.includes('rg-chat-roll-pipeline') ? challenge : null;
 }
 
 async function commitDirectedResponse(SheetClass, { messageId, claim, action, replyId }, requester) {

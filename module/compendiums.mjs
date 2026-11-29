@@ -482,8 +482,7 @@ export async function ensureStarterCompendiums({ syncMissing = false, notify = f
 export async function openStarterCompendiums({ syncMissing = false } = {}) {
   const result = await ensureStarterCompendiums({ syncMissing, notify: syncMissing });
   if (!result.packs) return ui.notifications.warn("Realm Guard: Starter Compendiums could not be opened.");
-  if (typeof ui.sidebar?.activateTab === "function") await ui.sidebar.activateTab("compendium");
-  else if (typeof ui.sidebar?.changeTab === "function") ui.sidebar.changeTab("compendium");
+  await ui.sidebar?.changeTab?.("compendium", "primary");
   if (!syncMissing) ui.notifications.info("Realm Guard: Opened Starter Compendiums.");
 }
 

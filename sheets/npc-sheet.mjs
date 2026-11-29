@@ -33,13 +33,29 @@ export class RealmGuardNpcSheet extends RealmGuardActorSheet {
     actions: {
       ...super.DEFAULT_OPTIONS.actions,
       clearNpcSkill: RealmGuardNpcSheet._clearNpcSkill,
-      applyStatsTemplate: RealmGuardNpcSheet._applyStatsTemplate
+      applyStatsTemplate: RealmGuardNpcSheet._applyStatsTemplate,
+      configureNpcAccess: RealmGuardNpcSheet._configureNpcAccess
     }
   };
 
   static PARTS = {
     main: { template: "systems/realm-guard/templates/actor/npc.hbs" }
   };
+
+  async _preparePartContext(partId, context, options) {
+    const part = await super._preparePartContext(partId, context, options);
+    part.canConfigureNpcAccess = Boolean(game.user?.isGM && !this.actor.pack &&
+      game.actors.has(this.actor.isToken ? this.actor.token?.actorId : this.actor.id));
+    return part;
+  }
+
+  static _configureNpcAccess() {
+    if (!game.user?.isGM || this.actor.pack) return;
+    const document = game.actors.get(this.actor.isToken ? this.actor.token?.actorId : this.actor.id);
+    if (document?.type !== "npc") return;
+    const { DocumentOwnershipConfig } = foundry.applications.apps;
+    return new DocumentOwnershipConfig({ document }).render({ force: true });
+  }
 
   _onRender(context, options) {
     super._onRender(context, options);

@@ -1,8 +1,15 @@
+import { LEGACY_PROFILE_ID } from "./core-baseline.mjs";
+
 // Read the registered world setting at the time of use, never during module import.
+// A registered but unset profile uses the same default as the ready-time migration.
 // Unknown profiles fail closed. Changing profiles already requires a world reload.
 export function legacyMixedPolishEnabled() {
-  try { return game.settings.get("realm-guard", "activeRulesProfileId") === "realm-guard-legacy-mixed"; }
-  catch { return false; }
+  try {
+    const profileId = game.settings.get("realm-guard", "activeRulesProfileId");
+    return profileId === "" || profileId === LEGACY_PROFILE_ID;
+  } catch {
+    return false;
+  }
 }
 
 // Calculation-only bound; Infinity is never persisted to documents.

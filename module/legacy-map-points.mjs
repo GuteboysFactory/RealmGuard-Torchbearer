@@ -168,13 +168,17 @@ export function installLegacyMapPoints() {
 
     _drawControlIcon() {
       const icon = super._drawControlIcon();
-      if (legacyMixedPolishEnabled() && isRealmGuardMapPoint(this.document) && icon.bg) icon.bg.visible = false;
+      if (legacyMixedPolishEnabled() && isRealmGuardMapPoint(this.document)) {
+        if (icon.bg) icon.bg.visible = false;
+        if (icon.border) icon.border.visible = false;
+      }
       return icon;
     }
 
     _refreshVisibility() {
       super._refreshVisibility();
-      if (legacyMixedPolishEnabled() && isRealmGuardMapPoint(this.document)) this.controlIcon?.refresh({borderVisible: false});
+      const border = this.controlIcon?.border;
+      if (border && legacyMixedPolishEnabled() && isRealmGuardMapPoint(this.document)) border.visible = false;
     }
 
     _onClickRight2(event) {

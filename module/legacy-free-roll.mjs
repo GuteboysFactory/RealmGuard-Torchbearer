@@ -12,8 +12,13 @@ function postStandaloneRoll(roll, flags, content) {
     flags: { "realm-guard": flags },
     content
   };
-  (ChatMessage.implementation ?? ChatMessage).applyRollMode?.(data, game.settings.get("core", "rollMode") || "publicroll");
-  return ChatMessage.create(data);
+  const Message = foundry.documents?.ChatMessage ?? ChatMessage;
+  if (typeof Message.applyMode === "function") {
+    Message.applyMode(data);
+  } else {
+    Message.applyRollMode(data, game.settings.get("core", "rollMode") || "publicroll");
+  }
+  return Message.create(data);
 }
 
 export async function rollStandaloneD6() {

@@ -1,4 +1,4 @@
-import { RealmGuardActorSheet } from "../sheets/actor-sheet.mjs";
+import { READ_ONLY_NAVIGATION, RealmGuardActorSheet } from "../sheets/actor-sheet.mjs";
 
 const TEMPLATE = "systems/realm-guard/templates/actor/party-character.hbs";
 
@@ -41,12 +41,6 @@ function publicBiography(html) {
   return template.content.textContent.trim();
 }
 
-const navigation = [
-  "[data-rg-tab]", "[data-rg-character-tab]", "[data-rg-drive]",
-  "[data-rg-conditions-toggle]", "[data-rg-conditions-close]",
-  ".rg-header-toggle", ".rg-character-relationship-strip button", ".rg-inventory-search"
-].join(", ");
-
 class RealmGuardPartySheet extends RealmGuardActorSheet {
   static DEFAULT_OPTIONS = { classes: ["rg-party-read-only"], sheetConfig: false };
 
@@ -64,7 +58,6 @@ class RealmGuardPartySheet extends RealmGuardActorSheet {
     super._toggleDisabled(true);
     const content = this.element?.querySelector(".window-content");
     if (!content) return;
-    for (const control of content.querySelectorAll(navigation)) control.disabled = false;
     for (const field of content.querySelectorAll('textarea, input:not([type]), input[type="text"], input[type="number"]')) {
       field.readOnly = true;
       field.disabled = false;
@@ -78,7 +71,7 @@ class RealmGuardPartySheet extends RealmGuardActorSheet {
       content.dataset.rgPartyReadOnly = "true";
       content.addEventListener("click", event => {
         const control = event.target.closest("button, [data-action]");
-        if (!control || control.matches(navigation)) return;
+        if (!control || control.matches(READ_ONLY_NAVIGATION)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
       }, { capture: true });

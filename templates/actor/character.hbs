@@ -235,7 +235,14 @@
         {{#if canViewCharacterNotes}}
           <section class="rg-character-subpage" data-rg-character-page="notes">
             <main class="rg-character-grid rg-character-section-grid">
-              <section class="rg-panel rg-notes"><div class="rg-panel-title"><div><h2>Character Notes</h2><small>Private reminders and personal details</small></div></div><textarea class="rg-notes-field" name="system.notes" placeholder="Private notes, reminders and details that do not belong elsewhere...">{{system.notes}}</textarea></section>
+              <section class="rg-panel rg-notes">
+                <div class="rg-panel-title"><div><h2>Character Notes</h2><small>Reminders and personal details</small></div></div>
+                {{#if privateCharacterNotesEnabled}}
+                  <div data-rg-private-notes><textarea class="rg-notes-field" aria-label="Character Notes" disabled></textarea><button type="button" data-save disabled>Save Notes</button> <span role="status"></span></div>
+                {{else}}
+                  <textarea class="rg-notes-field" name="system.notes" aria-label="Character Notes" placeholder="Notes, reminders and details that do not belong elsewhere...">{{system.notes}}</textarea>
+                {{/if}}
+              </section>
             </main>
           </section>
         {{/if}}

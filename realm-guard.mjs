@@ -75,6 +75,8 @@ function applyMacroHotbarVisibility(value) {
 Hooks.once("init", () => {
   console.log(`Realm Guard / Torchbearer | Initializing v${game.system?.version ?? "1.13.0-qa.17"}`);
 
+  installCoreBaseline();
+
   CONFIG.Actor.documentClass = RealmGuardActor;
   CONFIG.Actor.dataModels = { character: RealmGuardCharacterData, npc: RealmGuardNpcData };
   CONFIG.Item.dataModels = {
@@ -109,7 +111,6 @@ Hooks.once("init", () => {
   installHotbarControlsDock();
   DocumentSheetConfig.registerSheet(Actor, "realm-guard", RealmGuardActorSheet, { types: ["character"], makeDefault: true, label: "Realm Guard / Torchbearer Ranger Sheet" });
 
-  installCoreBaseline();
   installProfileManagementMenu();
   installRulesProfileInfrastructure();
   installLegacySheetLayoutSettings();

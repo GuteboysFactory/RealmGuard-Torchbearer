@@ -92,13 +92,15 @@ export async function beginRollChat(actor, label, faces) {
       await message.update({ content: `<div class="realm-guard rg-chat-roll-pipeline">${initialHtml()}${historyHtml()}<p>Resolving roll…</p></div>` });
       return choice ? choice.value : null;
     },
-    async finish(content, {versusTie = null, testSource = null, includeInitialRoll = true, directedVersus = null} = {}) {
+    async finish(content, {versusTie = null, testSource = null, includeInitialRoll = true, directedVersus = null, npcObstacle = null} = {}) {
       pending.delete(message.id); active.delete(message.id);
       const finished = typeof content === "function" ? content(historyHtml()) : `${includeInitialRoll ? initialHtml() : ""}${historyHtml()}${content}`;
+      const challenge = directedVersus ? {...directedVersus, versus: true}
+        : npcObstacle !== null ? {kind: "npcObstacle", obstacle: npcObstacle, versus: false} : null;
       return message.update({ content: `<div class="realm-guard rg-chat-roll-pipeline">${finished}</div>`, "flags.realm-guard.rollDecisionPending": false,
         ...(versusTie ? {"flags.realm-guard.versusTie":versusTie} : {}),
-        ...(directedVersus ? {"flags.realm-guard.challenge":{
-          ...directedVersus, label, versus: true, actorId: actor.id, actorUuid: actor.uuid,
+        ...(challenge ? {"flags.realm-guard.challenge":{
+          ...challenge, label, actorId: actor.id, actorUuid: actor.uuid,
           source: testSource
         }} : {}),
         ...(testSource ? {"flags.realm-guard.testSource":{...testSource,actorUuid:actor.uuid??null}} : {}) });

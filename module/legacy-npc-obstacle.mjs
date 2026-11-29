@@ -8,10 +8,10 @@ export async function rollNpcObstacle(sheet,SheetClass,role=null){
   while(true){
     const beginner=Number(role.system.rating??0)<=0;
     const abilityKey=role.system.beginnerAbility||sheet.actor._tiebreakOptions?.(role.name,'role')?.[0]||'will';
-    const options=await SheetClass._openRollDialog.call(sheet,role,{obstacle:0,fixedObstacle:true,beginnerLuck:beginner,beginnerAbility:abilityKey,replyContext:{label:'NPC Obstacle · rolled successes become the players’ OB',actorIds:[sheet.actor.id]}});
+    const options=await SheetClass._openRollDialog.call(sheet,role,{obstacle:0,fixedObstacle:true,npcObstacle:true,beginnerLuck:beginner,beginnerAbility:abilityKey,replyContext:{label:'NPC Obstacle',actorIds:[sheet.actor.id]}});
     if(!options)return;
     if(options.replySelection){role=sheet.actor.items.get(options.replySelection.skillId);if(!role||role.type!=='role')return;continue;}
-    return rollSkillWithOptions(SheetClass,sheet,role,options,{obstacle:0,abilityKey});
+    return rollSkillWithOptions(SheetClass,sheet,role,{...options,npcObstacle:true,countLearning:false},{obstacle:0,abilityKey});
   }
 }
 export function installNpcObstacleTools(sheet,SheetClass){

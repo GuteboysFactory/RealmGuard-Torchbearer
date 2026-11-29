@@ -1,4 +1,5 @@
 import { installLegacyItemDrops } from '../module/legacy-item-drop.mjs';
+import { privateCharacterNotesEnabled } from "../module/private-notes-qa.mjs";
 import { fitWindowToViewport } from "../module/window-position-service.mjs";
 import { createCustomTalent } from '../module/legacy-talent-library.mjs';
 import { challengeTestChoices } from '../module/legacy-chat-actions.mjs';
@@ -123,6 +124,12 @@ function skillAdvanceRequirements(rating) {
   return { passNeeded: r, failNeeded: r - 1 };
 }
 
+export const READ_ONLY_NAVIGATION = [
+  "[data-rg-tab]", "[data-rg-character-tab]", "[data-rg-drive]",
+  "[data-rg-conditions-toggle]", "[data-rg-conditions-close]",
+  ".rg-header-toggle", ".rg-character-relationship-strip button", ".rg-inventory-search"
+].join(", ");
+
 export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   static DEFAULT_OPTIONS = {
     tag: "form",
@@ -186,9 +193,17 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     main: { template: "systems/realm-guard/templates/actor/character.hbs" }
   };
 
+  _toggleDisabled(disabled) {
+    super._toggleDisabled(disabled);
+    if (!disabled) return;
+    const controls = this.element?.querySelector(".window-content")?.querySelectorAll(READ_ONLY_NAVIGATION);
+    for (const control of controls ?? []) control.disabled = false;
+  }
+
   async _preparePartContext(partId, context, options) {
     const part = await super._preparePartContext(partId, context, options);
     part.canViewCharacterNotes = this.actor.isOwner;
+    part.privateCharacterNotesEnabled = part.canViewCharacterNotes && privateCharacterNotesEnabled();
     part.characterBiography = this.actor.system.biography;
     // Both profile implementations render the same Checks control.
     part.showPassChecks = this.actor?.type === "character";
@@ -1072,12 +1087,12 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     }
   }
 
-  static async _openRollDialog(role, { versus = false, obstacle = 1, modifier = 0, isSkill = true, tokenSourceIsSkill = null, beginnerLuck = false, beginnerAbility = "", abilityKey = "", natureTarget = null, fixedObstacle = false, circlesContext = null, allowHelp = true, conflictContext = null, replyContext = null } = {}) {
+  static async _openRollDialog(role, { versus = false, obstacle = 1, modifier = 0, isSkill = true, tokenSourceIsSkill = null, beginnerLuck = false, beginnerAbility = "", abilityKey = "", natureTarget = null, fixedObstacle = false, npcObstacle = false, circlesContext = null, allowHelp = true, conflictContext = null, replyContext = null } = {}) {
     const personaValue = Number(this.actor.system.resources.persona.value ?? 0);
     const target = game.user.targets.size === 1 ? [...game.user.targets][0] : null;
     const opponent = target?.actor ?? null;
     const oppositionOptions = versus && opponent ? RealmGuardActorSheet._availableVersusOpposition(role.name, opponent) : [];
-    const targetText = versus
+    const targetText = npcObstacle ? "Sets the players’ Ob" : versus
       ? (opponent ? `Target: ${foundry.utils.escapeHTML(opponent.name)}` : "No single target selected — manual Obstacle will be used.")
       : "Standard test";
     const versusAbility = abilityKey && (!circlesContext || circlesContext.mode === "standard");
@@ -1166,7 +1181,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
         : workflow === "baseline" && !ruleSpecific
           ? `<div class="rg-obstacle-live-status approved" data-rg-obstacle-live-status><i class="fa-solid fa-link"></i> Ob ${initialObstacle} · Baseline</div>`
           : "";
-    const canCountLearning = !conflictContext && Boolean(isSkill || abilityKey);
+    const canCountLearning = !npcObstacle && !conflictContext && Boolean(isSkill || abilityKey);
 
     const automaticModifier = Number(modifier || 0) + Number(conditionData.dice || 0);
     const modifierBreakdown = conditionData.active.length ? conditionData.active.map(c => `${foundry.utils.escapeHTML(c.name)} ${Number(c.system.rollModifier ?? 0) >= 0 ? "+" : ""}${Number(c.system.rollModifier ?? 0)}D`).join(" · ") : "No automatic Condition modifier.";
@@ -1183,7 +1198,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       const spent = legacyMixedPolishEnabled() && status.limit > 0 && !status.available;
       return `<option value="${trait.id}"${spent ? " disabled" : ""}>${foundry.utils.escapeHTML(trait.name)} (L${level} · ${state})</option>`;
     }).join("");
-    const replySelectors=replyContext&&legacyMixedPolishEnabled()?`<fieldset class="rg-reply-selectors"><legend>Reply · ${foundry.utils.escapeHTML(replyContext.label)} · Ob ${initialObstacle}</legend><label>Character<select name="replyActorId">${replyContext.actorIds.map(id=>id===this.actor.id ? this.actor : game.actors.get(id)).filter(a=>a?.isOwner).map(a=>`<option value="${a.id}" ${a.id===this.actor.id?'selected':''}>${foundry.utils.escapeHTML(a.name)}</option>`).join('')}</select></label><label>Skill or Ability<select name="replySkillId">${challengeTestChoices(this.actor).map(i=>`<option value="${i.id}" ${i.id===role.id?'selected':''}>${foundry.utils.escapeHTML(i.name)} · ${Number(i.system.rating)>0||i.type==='ability'?`${Number(i.system.rating)}D`:"Beginner's Luck"}</option>`).join('')}</select></label></fieldset>`:'';
+    const replySelectors=replyContext&&legacyMixedPolishEnabled()?`<fieldset class="rg-reply-selectors"><legend>${npcObstacle ? "NPC Obstacle" : `Reply · ${foundry.utils.escapeHTML(replyContext.label)} · Ob ${initialObstacle}`}</legend><label>Character<select name="replyActorId">${replyContext.actorIds.map(id=>id===this.actor.id ? this.actor : game.actors.get(id)).filter(a=>a?.isOwner).map(a=>`<option value="${a.id}" ${a.id===this.actor.id?'selected':''}>${foundry.utils.escapeHTML(a.name)}</option>`).join('')}</select></label><label>Skill or Ability<select name="replySkillId">${challengeTestChoices(this.actor).map(i=>`<option value="${i.id}" ${i.id===role.id?'selected':''}>${foundry.utils.escapeHTML(i.name)} · ${Number(i.system.rating)>0||i.type==='ability'?`${Number(i.system.rating)}D`:"Beginner's Luck"}</option>`).join('')}</select></label></fieldset>`:'';
     const content = `<div class="rg-roll-dialog${conflictContext ? " rg-conflict-standard-roll" : ""}"${requestAttr}${liveAttr} data-rg-teamwork-session="${teamworkSessionId}">
         <div class="rg-roll-dialog-head"><strong>${foundry.utils.escapeHTML(role.name)}</strong><span>${beginnerLuck ? `BEGINNER'S LUCK · ${String(beginnerAbility).toUpperCase()}` : (versus ? "VERSUS" : "TEST")} · ${targetText}</span></div>
         ${replySelectors}
@@ -1192,7 +1207,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
         ${conflictContext?.swordChoice ? `<label><input type="checkbox" name="lockSword"> Declare Sword +1D for ${foundry.utils.escapeHTML(conflictContext.actionLabel)} this conflict</label>` : ""}
         ${versusChoice}
         <div class="rg-obstacle-panel"><div class="rg-roll-dialog-grid rg-roll-core-fields">
-          <div class="rg-roll-field rg-roll-field-obstacle"><div class="rg-roll-field-head"><span>Obstacle <span class="rg-help-tip" title="Obstacle (Ob) is the number of successes required. Skill factors can set the exact value; the GM may always adjust it.">?</span></span><input type="number" name="obstacle" min="0" max="10" value="${initialObstacle}" ${obReadonly}></div>${obStatus}<small class="rg-obstacle-guide" data-rg-obstacle-guide>${foundry.utils.escapeHTML(obstacleDifficultyText(initialObstacle))}</small></div>
+          ${npcObstacle ? "" : `<div class="rg-roll-field rg-roll-field-obstacle"><div class="rg-roll-field-head"><span>Obstacle <span class="rg-help-tip" title="Obstacle (Ob) is the number of successes required. Skill factors can set the exact value; the GM may always adjust it.">?</span></span><input type="number" name="obstacle" min="0" max="10" value="${initialObstacle}" ${obReadonly}></div>${obStatus}<small class="rg-obstacle-guide" data-rg-obstacle-guide>${foundry.utils.escapeHTML(obstacleDifficultyText(initialObstacle))}</small></div>`}
           <div class="rg-roll-field rg-roll-field-modifier"><div class="rg-roll-field-head"><span>Modifier (automatic) <span class="rg-help-tip" title="Read-only. Automatic dice changes from active Conditions and other system effects. Custom Conditions are included when configured for this roll.">?</span></span><input type="number" name="automaticModifier" value="${automaticModifier}" readonly></div><small class="rg-auto-modifier-breakdown">${modifierBreakdown}</small><input type="hidden" name="modifier" value="${Number(modifier) || 0}"></div>
           <div class="rg-roll-field rg-roll-field-extra"><div class="rg-roll-field-head"><span>Extra Dice <span class="rg-help-tip" title="Manual or situational bonus dice. Use this only when a GM ruling, gear effect or special circumstance grants extra dice. Conditions belong under Modifier; accepted Help is tracked in Teamwork.">?</span></span><input type="number" name="extraDice" min="0" value="0" ></div><small>Manual / situational bonus dice only.</small></div>
         </div></div>

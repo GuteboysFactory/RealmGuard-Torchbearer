@@ -47,6 +47,8 @@ for(const profile of ['realm-guard-strict','mg1e','mg2e','torchbearer2e']) {
   assert.equal(await saveEndSessionRoster([actor]),false);
 }
 fx.settings.set('activeRulesProfileId','unknown-profile');assert.equal(legacyMixedPolishEnabled(),false);
+fx.settings.set('activeRulesProfileId','');
+assert.equal(legacyMixedPolishEnabled(),true,'Fresh worlds use Legacy Mixed before the baseline migration persists the profile');
 fx.settings.set('activeRulesProfileId','realm-guard-legacy-mixed');refreshRulesProfileRuntime();
 game.actors.length=0;
 const pc=new RealmGuardActor(actorData('pc')),gmOnly=new RealmGuardActor({...actorData('gm-only'),ownership:{gm:3}}),npc=new RealmGuardActor({...actorData('npc'),type:'npc'});
