@@ -9,9 +9,9 @@ $systemDirectory = Split-Path -Parent $PSScriptRoot
 $dataDirectory = Split-Path -Parent (Split-Path -Parent $systemDirectory)
 $data = Split-Path -Parent $dataDirectory
 $manifest = Get-Content -LiteralPath (Join-Path $systemDirectory 'system.json') -Raw | ConvertFrom-Json
-if ($manifest.id -ne 'realm-guard' -or $manifest.version -ne '1.13.17' -or
+if ($manifest.id -ne 'realm-guard' -or
     (Split-Path -Leaf $dataDirectory) -ne 'Data' -or (Split-Path -Leaf $systemDirectory) -ne 'realm-guard') {
-  throw 'Install Realm Guard 1.13.17 directly in Foundry Data/systems/realm-guard first.'
+  throw 'Install Realm Guard directly in Foundry Data/systems/realm-guard first.'
 }
 if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
   throw "Close the Foundry instance on port $Port before starting it with Notes."

@@ -89,6 +89,22 @@ GM can set **Legacy Mixed · Default player sheet** and temporarily enforce it w
 
 ![Compact character sheet with the Pass Checks arrow beside Checks](assets/ui/manual/character-sheet.png)
 
+### Private Character Notes
+
+The GM and the character's owners use **Character → Notes**. Private Notes is an optional extra layer of protection. A regular Realm Guard installation hides the Notes tab from other players, but the text can still be present in the Actor data sent to them. Activating Private Notes moves the text out of those shared records and checks access on the server using the existing Foundry login.
+
+1. On the computer hosting the world, install Realm Guard and back up the world. Use Foundry 13.351 with Node.js 22 or later, or Foundry 14.371 with Node.js 24 or later. The current Private Notes server listens on localhost for one selected world.
+2. Close Foundry. Open the installed `Data/systems/realm-guard` folder. Run **Activate Private Notes.cmd** on Windows, **Activate Private Notes.command** on macOS, or **Activate Private Notes.sh** on Linux. See the [Private Notes setup guide](PRIVATE_NOTES.md) for details on opening the file.
+3. Choose **Activate**. Enter your existing Foundry shortcut or startup script, the Foundry installation folder and the world ID. Check the selected world and address before confirming. The activator saves the original startup file.
+4. Start Foundry using that same shortcut or script. On the first private startup, Realm Guard backs up the world and moves the original Notes before allowing logins. Open the local join address shown and sign in with your usual GM account.
+5. Check an existing note under **Character → Notes**. Next, sign in as the owner and save a test note with **Save Notes**. As another player, verify that the same sheet opens without the **Notes** tab.
+
+**Before updating Foundry.** Check that the Private Notes launcher supports the exact Foundry build you plan to install. Back up the world and its matching file in `Config/realm-guard-private-notes` together. A Foundry update can replace a configured shortcut or startup command, and a different build may require an updated launcher.
+
+**After updating Foundry.** Open the usual shortcut or script and check an existing note as GM. If the update reset startup, see the [reactivation steps](PRIVATE_NOTES.md#update-or-restore-startup). Existing Notes stay in the separate data file. A new Foundry build requires a compatible launcher to read them.
+
+For custom app paths and instructions on backing up later edits, see [Private Character Notes](PRIVATE_NOTES.md).
+
 ### Portraits and map tokens
 
 1. Click the portrait to open **Character Portrait**. Select **Original Portrait** or **Token Portrait** when available.

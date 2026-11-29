@@ -38,7 +38,7 @@ Hooks.on("renderApplicationV2", app => {
     });
     if (!response.ok) {
       const details = await response.json().catch(() => null);
-      throw Error(details?.error ?? "Private Notes are unavailable. Start this world with Starta Notes QA.cmd.");
+      throw Error(details?.error ?? "Private Notes are unavailable. Start this world using its Private Notes startup.");
     }
     return response.json();
   }

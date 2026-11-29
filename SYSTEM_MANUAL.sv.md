@@ -118,6 +118,22 @@ Exempel vid bordet. Öppna **Skills** för att slå Scout och stanna på fliken 
 
 ![Compact-bladet med Pass Checks-pilen vid Checks högst upp till höger](assets/ui/manual/character-sheet.png)
 
+### Privata karaktärsanteckningar
+
+GM och karaktärens ägare använder **Character → Notes**. Private Notes är ett valfritt extra skydd. En vanlig Realm Guard-installation döljer fliken för medspelare, men texten kan ändå följa med i de Actor-uppgifter de får. Aktiverar du Private Notes flyttas texten ur de delade uppgifterna och servern kontrollerar vem som har rätt att läsa den med sin vanliga Foundry-inloggning.
+
+1. Installera Realm Guard och säkerhetskopiera världen på datorn som kör Foundry. Använd Foundry 13.351 med Node.js 22 eller senare, eller Foundry 14.371 med Node.js 24 eller senare. Den nuvarande Private Notes-servern lyssnar på localhost och startar en vald värld.
+2. Stäng Foundry. Öppna den installerade mappen `Data/systems/realm-guard`. Kör **Activate Private Notes.cmd** i Windows, **Activate Private Notes.command** i macOS eller **Activate Private Notes.sh** i Linux. [Installationsguiden för Private Notes](PRIVATE_NOTES.md) visar hur du öppnar filen.
+3. Välj **Activate**. Ange befintlig genväg eller startskript för Foundry, installationsmappen och världens ID. Kontrollera värld och adress innan du bekräftar. Det ursprungliga startalternativet sparas.
+4. Starta Foundry med samma genväg eller skript. Vid första privata starten säkerhetskopierar Realm Guard världen och flyttar de gamla anteckningarna innan någon kan logga in. Öppna den lokala anslutningsadressen som visas och logga in med ditt vanliga GM-konto.
+5. Kontrollera en befintlig anteckning under **Character → Notes**. Logga sedan in som ägare och spara en testanteckning med **Save Notes**. Som medspelare ska du kunna öppna samma blad utan att se fliken **Notes**.
+
+**Före en Foundry-uppdatering.** Kontrollera att Private Notes-startaren stöder exakt den Foundry-version du tänker installera. Säkerhetskopiera världen tillsammans med dess fil i `Config/realm-guard-private-notes`. En Foundry-uppdatering kan ersätta en anpassad genväg eller ett startkommando, och en ny version kan kräva en uppdaterad startare.
+
+**Efter en Foundry-uppdatering.** Öppna den vanliga genvägen eller startskriptet och kontrollera en befintlig anteckning som GM. Om uppdateringen återställde starten, följ [stegen för återaktivering](PRIVATE_NOTES.md#update-or-restore-startup). Anteckningarna ligger kvar i den separata datafilen. För att läsa dem från en ny Foundry-version behöver du en kompatibel startare.
+
+Läs mer om egna installationssökvägar och säkerhetskopiering av senare ändringar i [Private Character Notes](PRIVATE_NOTES.md).
+
 ### Porträtt på bladet och token på kartan
 
 **Character Portrait** bestämmer vilken bild och vilket utsnitt spelarbladet visar. Kartans token har en egen bild i **Prototype Token** och egna inställningar efter placering.

@@ -20,8 +20,9 @@ if package.exists():
 manifest = json.loads((root / "system.json").read_text(encoding="utf-8"))
 source_version = manifest["version"]
 manifest["version"] = version
-manifest["manifest"] = "https://raw.githubusercontent.com/GuteboysFactory/RealmGuard-Torchbearer/main/channels/qa/system.json"
-manifest["download"] = f"https://github.com/GuteboysFactory/RealmGuard-Torchbearer/releases/download/{version}/realm-guard.zip"
+# Manual QA installations have no update channel and no remote ZIP.
+manifest.pop("manifest", None)
+manifest.pop("download", None)
 manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 excluded_dirs = {".git", ".github", ".agents", ".codex", "node_modules", "output", "dist", "release", "channels", "__pycache__"}
@@ -55,7 +56,11 @@ for name in required:
 
 with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for name in sorted(expected):
-        z.writestr(name, expected[name])
+        info = zipfile.ZipInfo(name)
+        info.create_system = 3
+        mode = 0o755 if Path(name).suffix in {".sh", ".command"} else 0o644
+        info.external_attr = (0o100000 | mode) << 16
+        z.writestr(info, expected[name], compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
 # Reopen the actual artifact and compare every uncompressed byte to its source.
 with zipfile.ZipFile(package) as z:
@@ -72,6 +77,7 @@ with zipfile.ZipFile(package) as z:
     assert packed_manifest["id"] == "realm-guard"
     assert packed_manifest["version"] == version
     assert packed_manifest["compatibility"]["verified"] == "13.351"
+    assert "manifest" not in packed_manifest and "download" not in packed_manifest
 
 (out / "system.json").write_bytes(manifest_bytes)
 digest = hashlib.sha256(package.read_bytes()).hexdigest()
@@ -93,8 +99,7 @@ metadata = {
     "Installera manuellt i separat Foundry-testmiljö. Stäng Foundry, ersätt testmiljöns\n"
     "Data/systems/realm-guard med ZIP-innehållet och starta om. system.json ska ligga\n"
     "direkt i realm-guard-katalogen. Kontrollera versionen och Legacy Mixed-profilen.\n\n"
-    "Ingen release eller onlineinstallation är publicerad. Den medföljande system.json\n"
-    "är paketmetadata, inte en fungerande installationslänk. Stable- och QA-kanalerna\n"
+    "Detta är ett offlinepaket för manuell installation. Stable- och QA-kanalerna\n"
     "på GitHub har inte ändrats. Se testprotokollet i paketet för acceptanstest.\n",
     encoding="utf-8",
 )
