@@ -76,7 +76,7 @@ with zipfile.ZipFile(package) as z:
     packed_manifest = json.loads(z.read("system.json"))
     assert packed_manifest["id"] == "realm-guard"
     assert packed_manifest["version"] == version
-    assert packed_manifest["compatibility"]["verified"] == "13.351"
+    assert packed_manifest["compatibility"] == manifest["compatibility"]
     assert "manifest" not in packed_manifest and "download" not in packed_manifest
 
 (out / "system.json").write_bytes(manifest_bytes)
