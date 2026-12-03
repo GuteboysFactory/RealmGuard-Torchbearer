@@ -5,13 +5,14 @@ import { RealmGuardActorSheet } from "../sheets/actor-sheet.mjs";
 import { RealmGuardActor } from "./documents.mjs";
 import { isAvailableSkill } from "./default-skills.mjs";
 import { legacyMixedPolishEnabled } from "./legacy-mixed-scope.mjs";
+import { chooseRollSource } from "./roll-source-picker.mjs";
 import { installConflictEngine as baselineInstall, openConflictWindow as baselineOpen, validateRangerSequence as baselineSequence } from "./baseline-1.13.1/conflicts.mjs";
 import { diceFacesHtml } from "./dice-ui.mjs";
 import { compactRollCard, rollCardDiceHistory, rollCardFold, rollCardResult } from "./roll-card.mjs";
 import { registerGmDockTool } from "./gm-dock.mjs";
 import { tokenPowerOptionViews } from "./tokens-of-power.mjs";
 import { talentOptionViews, resolveTalentUse, commitTalentUse, talentEffectSummary } from "./talents.mjs";
-import { recordAbilityTest, recordHelperSkillTest } from "./advancement.mjs";
+import { recordAbilityTest, recordHelperSkillTest, ADVANCEMENT_SOUND } from "./advancement.mjs";
 import { traitPositiveStatus } from "./traits.mjs";
 import { evaluateM5ConflictToolLiveHandoff } from "./m5-conflict-live-handoff.mjs";
 import { evaluateM6ConflictResolutionLiveHandoff } from "./m6-conflict-live-handoff.mjs";
@@ -1189,8 +1190,9 @@ async function openPoolDialog({ actor, title, choices, temporaryDice = 0, gear =
   if (!choices.length) return null;
   let source = choices[0];
   if (side === "ranger" || choices.length > 1) {
-    const id = await foundry.applications.api.DialogV2.wait({ window: { title: "Choose Skill / Ability", resizable: true }, content: `<label>Skill / Ability<select name="source" required><option value="">Choose a Skill…</option>${choices.map(row => `<option value="${row.id}">${esc(row.name)} · ${row.rating}D</option>`).join("")}</select></label>`, modal: false, rejectClose: false, buttons: [{ action: "continue", label: "Continue", default: true, callback: (_e,b) => b.form.elements.source.value }, { action: "cancel", label: "Cancel", callback: () => null }] });
-    if (!id) return null; source = choices.find(row => row.id === id); if (!source) return null;
+    const selection = await chooseRollSource([actor], () => choices);
+    if (!selection) return null;
+    source = selection.source;
   }
   const story = storyModifierFor(state, side);
   const isSkill = source.kind !== "ability" && source.id !== "@nature";
@@ -1587,7 +1589,7 @@ async function recordConflictBeginnerAttempt(actor, roleId) {
   const refreshed = actor.items.get(roleId);
   if (refreshed && Number(refreshed.system?.rating ?? 0) === 2) {
     const e = foundry.utils.escapeHTML;
-    await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="realm-guard rg-advancement-chat rg-celebration-chat rg-skill-learned-chat"><div class="rg-celebration-kicker">✦ NEW SKILL LEARNED! ✦</div><h2>Congratulations, ${e(actor.name)}!</h2><h3>${e(refreshed.name)} is now Rating 2</h3><p>Beginner's Luck in Conflict completed the learning track. Normal advancement begins now: <b>2 Pass / 1 Fail</b>.</p></div>` });
+    await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), sound: ADVANCEMENT_SOUND, content: `<div class="realm-guard rg-advancement-chat rg-celebration-chat rg-skill-learned-chat"><div class="rg-celebration-kicker">✦ NEW SKILL LEARNED! ✦</div><h2>Congratulations, ${e(actor.name)}!</h2><h3>${e(refreshed.name)} is now Rating 2</h3><p>Beginner's Luck in Conflict completed the learning track. Normal advancement begins now: <b>2 Pass / 1 Fail</b>.</p></div>` });
   }
   return true;
 }

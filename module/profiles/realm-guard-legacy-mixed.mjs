@@ -10,7 +10,7 @@ export const REALM_GUARD_LEGACY_MIXED_PROFILE = new RulesProfile({
   domains: {
     tests: { mode: "legacy-current" },
     abilities: { mode: "legacy-current" },
-    nature: { mode: "legacy-current" },
+    nature: { mode: "legacy-current", tapNature: true, doubleTapNature: true, tax: true, tapExcludedAbilities: ["Resources", "Circles"] },
     traits: { mode: "legacy-current" },
     wises: { ratingMode: "NONE" },
     help: { mode: "legacy-current" },

@@ -256,3 +256,42 @@
   .rg-conflict-roll-dialog .rg-roll-dialog-grid,
   .rg-conflict-setup-grid { grid-template-columns:1fr !important; }
 }
+.rg-roll-source-results,
+[data-rg-scene-opponents] {
+  display: grid;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+  margin-block: 4px;
+}
+
+.rg-roll-source-results > button,
+[data-rg-scene-opponents] > button {
+  width: 100%;
+  text-align: left;
+}
+
+.rg-roll-target-picker [hidden] {
+  display: none !important;
+}
+
+.rg-roll-dialog.rg-roll-response {
+  min-width: 0;
+  gap: 6px;
+  max-height: min(74vh, 720px);
+}
+
+.rg-roll-response > .rg-roll-source-picker {
+  min-width: 0;
+  margin: 0;
+}
+
+.rg-roll-response-options > .rg-roll-dialog,
+.application.rg-compact-roll-window .rg-roll-response-options > .rg-compact-roll-dialog {
+  max-height: none !important;
+  overflow: visible;
+  min-width: 0;
+  padding: 0 !important;
+  border: 0;
+  background: none;
+}

@@ -4,7 +4,7 @@ import { legacyMixedPolishEnabled } from './legacy-mixed-scope.mjs';
 // explanatory text is folded; pending requests and rule restrictions stay visible.
 export function compactLegacyRollDialog(dialog) {
   if (!legacyMixedPolishEnabled()) return false;
-  const root=dialog.element?.querySelector('.rg-roll-dialog');
+  const root=dialog.element?.querySelector('.rg-roll-dialog:not(.rg-roll-response)');
   if (!root || root.classList.contains('rg-compact-roll-dialog')) return false;
   root.classList.add('rg-compact-roll-dialog'); dialog.element.classList.add('rg-compact-roll-window');
   for (const node of root.querySelectorAll('.rg-help-tip[title]')) {

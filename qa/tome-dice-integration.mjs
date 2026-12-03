@@ -107,7 +107,11 @@ const challenge = await publishChallenge(opposition, "Guard's challenge", 1, {ve
 game.user = fixture.player;
 game.user.character = ranger;
 const replySheet = {
-  async _openRollDialog() { return {countLearning: false}; },
+  async _openRollDialog(_source, { response }) {
+    const actor = response.actors.find(candidate => candidate.id === ranger.id);
+    const source = response.choicesFor(actor).find(choice => choice.id === "fighter");
+    return { actor, source, options: { countLearning: false } };
+  },
   _talentUse() { return null; },
   async _commitTalentAfterRoll() {},
   async _commitSynergy() {}

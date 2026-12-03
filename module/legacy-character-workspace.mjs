@@ -4,6 +4,7 @@ import { characterSheetLayout, makeSheetLayoutControl } from './legacy-sheet-lay
 import { equipmentAncestryForActor, normalizeEquipmentAncestry } from './equipment-silhouette.mjs';
 import { buildInventoryView, placeGearInZone, placeGearInContainer, unassignGear, inventoryData } from './inventory.mjs';
 import { abilityLearning, advancementRequirements, autoAdvanceAbility } from './advancement.mjs';
+import { progressionView } from './progression.mjs';
 
 const NS = 'realm-guard';
 const esc = value => foundry.utils.escapeHTML(String(value ?? ''));
@@ -55,8 +56,10 @@ export async function saveProgress(sheet, { roleId = null, abilityKey = null }, 
   } else {
     if (!integer(values.passed) || !integer(values.failed) || Number(values.passed) > state.passNeeded || Number(values.failed) > state.failNeeded) return false;
     if (role) {
-      await role.update({ 'system.learning.passed': Number(values.passed), 'system.learning.failed': Number(values.failed) });
-      await sheet.constructor._autoAdvanceRole.call(sheet, role);
+      const learning = { passed: Number(values.passed), failed: Number(values.failed) };
+      if (!await sheet.constructor._autoAdvanceRole.call(sheet, role, learning)) {
+        await role.update({ 'system.learning.passed': learning.passed, 'system.learning.failed': learning.failed });
+      }
     } else {
       const root = foundry.utils.deepClone(sheet.actor.getFlag(NS, 'abilityLearning') ?? {});
       root[abilityKey] = { passed: Number(values.passed), failed: Number(values.failed) };
@@ -161,9 +164,10 @@ function arrangeCharacterHeader(sheet, section, layout) {
   } else identity.prepend(top);
   top.append(makeSheetLayoutControl(sheet));
 
+  const compact = layout === "compact" || layout === "super-compact";
   const concept = identity.querySelector('[name="system.concept"]')?.closest("label");
   if (concept) {
-    if (layout === "compact") {
+    if (compact) {
       const background = section.querySelector('[data-rg-character-page="background"] .rg-detail-fields');
       if (background) {
         concept.classList.add("rg-relation-wide");
@@ -193,12 +197,12 @@ function arrangeCharacterHeader(sheet, section, layout) {
         natureBar.append(descriptors);
       }
     }
-    if (layout === "compact") header.querySelector(".rg-meta").append(natureBar);
+    if (compact) header.querySelector(".rg-meta").append(natureBar);
     else story.append(natureBar);
     story.append(drives);
   }
 
-  if (layout === "compact") {
+  if (compact) {
     const tools = section.querySelector(".rg-global-tools");
     const roll = tools?.querySelector(".rg-custom-roll-launch");
     const conditions = tools?.querySelector(".rg-condition-launch");
@@ -233,6 +237,95 @@ function arrangeCharacterHeader(sheet, section, layout) {
     strip.append(link);
   }
   identity.append(strip);
+}
+
+function addCompactProgression(actor, top, panel) {
+  const summary = panel?.querySelector(".rg-progression-summary");
+  if (!summary) {
+    top.querySelector(".rg-brand-lockup")?.remove();
+    return;
+  }
+  const { level, spentFate, spentPersona, next, fateProgress, personaProgress } = progressionView(actor);
+  const progress = document.createElement("div");
+  progress.className = "rg-super-progress";
+  progress.innerHTML = `<span class="rg-super-level">Level <b>${level}</b></span>`;
+  for (const [label, spent, goal, percent] of [
+    ["Spent Fate", spentFate, next?.fate, fateProgress],
+    ["Spent Persona", spentPersona, next?.persona, personaProgress]
+  ]) {
+    const track = document.createElement("span");
+    track.className = "rg-super-spent";
+    track.innerHTML = `<span>${label} <b>${spent}${goal == null ? "" : ` / ${goal}`}</b></span><i aria-hidden="true"><em style="width:${percent}%"></em></i>`;
+    progress.append(track);
+  }
+  top.querySelector(".rg-brand-lockup")?.replaceWith(progress);
+  const heading = panel.querySelector(".rg-panel-title");
+  heading.querySelector("h2").innerHTML = '<i class="fa-solid fa-sparkles"></i> Talents';
+  heading.querySelector("small")?.remove();
+  summary.remove();
+  panel.querySelector(".rg-progression-note")?.remove();
+  for (const description of panel.querySelectorAll(".rg-talent-description")) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Details";
+    description.before(details);
+    details.append(summary, description);
+  }
+}
+
+function foldTomeCharacterInfo(sheet, overview) {
+  const fold = () => {
+    const panel = overview.querySelector(":scope > .at-ki-pc-panel");
+    const heading = panel?.querySelector(":scope > .at-ki-actor-heading");
+    if (!heading) return;
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Character Information";
+    summary.addEventListener("click", event => event.stopPropagation());
+    details.open = Boolean(sheet._rgTomeCharacterInfoOpen);
+    details.addEventListener("toggle", () => { sheet._rgTomeCharacterInfoOpen = details.open; });
+    details.append(summary);
+    heading.remove();
+    details.append(...panel.childNodes);
+    panel.append(details);
+  };
+  fold();
+  if (!globalThis.MutationObserver) return;
+  sheet._rgTomeInfoObserver = new MutationObserver(fold);
+  sheet._rgTomeInfoObserver.observe(overview, { childList: true });
+}
+
+function arrangeSuperCompact(sheet, section) {
+  const header = section.querySelector(".rg-header");
+  const identity = header.querySelector(".rg-identity");
+  const abilities = section.querySelector(".rg-workspace-upper > .rg-statbar");
+  const background = section.querySelector('[data-rg-character-page="background"] .rg-detail-fields');
+  const overview = section.querySelector('[data-rg-character-page="overview"] .rg-character-grid');
+  const drives = header.querySelector(".rg-drives");
+  const conditions = header.querySelector(".rg-condition-launch");
+
+  header.querySelector(".rg-custom-roll-launch")?.remove();
+  const facts = header.querySelector(".rg-character-facts");
+  if (facts && background) background.prepend(facts);
+  if (abilities || conditions) {
+    const controls = document.createElement("div");
+    controls.className = "rg-super-controls";
+    if (conditions) controls.append(conditions);
+    if (abilities) {
+      abilities.classList.add("rg-super-abilities");
+      controls.append(abilities);
+    }
+    identity.append(controls);
+  }
+  if (drives && overview) {
+    drives.querySelector(".rg-panel-title")?.remove();
+    overview.prepend(drives);
+    header.querySelector(".rg-character-story")?.remove();
+  }
+  if (overview) {
+    addCompactProgression(sheet.actor, identity.querySelector(".rg-character-identity-top"), overview.querySelector(".rg-progression-panel"));
+    foldTomeCharacterInfo(sheet, overview);
+  }
 }
 
 // Positions are percentages of each figure's own drawing area, not screen pixels.
@@ -344,15 +437,23 @@ async function moveGear(sheet,itemId) {
 }
 
 export function enhanceLegacyWorkspace(sheet) {
-  if (!legacyMixedPolishEnabled() || sheet.actor?.type !== 'character') { sheet.element?.classList?.remove('rg-legacy-workspace-window'); return false; }
+  if (!legacyMixedPolishEnabled() || sheet.actor?.type !== 'character') {
+    sheet.element?.classList?.remove('rg-legacy-workspace-window', 'rg-super-compact-window');
+    return false;
+  }
   const root = sheet.element, section = root?.matches?.('.rg-sheet') ? root : root?.querySelector('.rg-sheet.character'); if (!section) return false;
   section.classList.add('rg-legacy-workspace'); root.classList?.add('rg-legacy-workspace-window');
   const layout = characterSheetLayout(sheet.actor).effective;
+  root.classList.toggle("rg-super-compact-window", layout === "super-compact");
   section.dataset.rgSheetDensity = layout;
   compactHeader(sheet,section,layout);
   arrangeCharacterHeader(sheet,section,layout);
   if (layout === "compact") compactDrives(sheet,root);
   else sheet._rgDrivesObserver?.disconnect();
+  if (layout === "super-compact" && !section.dataset.rgSuperCompactReady) {
+    section.dataset.rgSuperCompactReady = "true";
+    arrangeSuperCompact(sheet, section);
+  }
   compactSkills(sheet,root); equipment(sheet,root); installLegacyItemDrops(sheet); return true;
 }
 
@@ -393,5 +494,17 @@ export function installLegacyCharacterWorkspace(SheetClass) {
   if (SheetClass.prototype._rgLegacyWorkspaceInstalled) return;
   SheetClass.prototype._rgLegacyWorkspaceInstalled = true;
   const original = SheetClass.prototype._onRender;
-  SheetClass.prototype._onRender = function (...args) { const result = original.apply(this,args); queueMicrotask(() => enhanceLegacyWorkspace(this)); return result; };
+  SheetClass.prototype._onRender = function (...args) {
+    if (this.element?.querySelector(".rg-sheet.character .rg-global-tools .rg-condition-launch")) {
+      this._rgTomeInfoObserver?.disconnect();
+    }
+    const result = original.apply(this,args);
+    queueMicrotask(() => enhanceLegacyWorkspace(this));
+    return result;
+  };
+  const close = SheetClass.prototype._onClose;
+  SheetClass.prototype._onClose = function (...args) {
+    this._rgTomeInfoObserver?.disconnect();
+    return close?.apply(this, args);
+  };
 }

@@ -117,31 +117,32 @@ export async function respondToRoll(SheetClass,message){
 }
 
 async function rollResponse(SheetClass, message, challenge, actors) {
-  let actor=actors.includes(game.user.character)?game.user.character:actors[0];
-  if(!actor)return ui.notifications.warn("Choose a character you own.");
-  let role=challengeTestChoices(actor)[0];
-  if(!role)return ui.notifications.warn("This character has no available tests.");
-  let options,beginner,abilityKey,sheet;
-  while(true){
-    sheet=actor.sheet??{actor,render:()=>{}};
-    const isSkill=role.type==="role";
-    beginner=isSkill&&Number(role.system.rating??0)<=0;
-    abilityKey=role.system.beginnerAbility||(["fighter","hunter","scout","survivalist"].includes(role.name.toLowerCase())?"health":"will");
-    options=await SheetClass._openRollDialog.call(sheet,role,{obstacle:challenge.obstacle,fixedObstacle:true,isSkill,abilityKey:role.key??"",beginnerLuck:beginner,beginnerAbility:abilityKey,replyContext:{label:challenge.label,opponentId:challenge.actorId,actorIds:actors.map(a=>a.id)}});
-    if(!options)return;
-    if(!options.replySelection)break;
-    actor=actors.find(candidate=>candidate.id===options.replySelection.actorId);
-    if(!actor?.isOwner)return;
-    role=challengeTestChoices(actor).find(choice=>choice.id===options.replySelection.skillId);
-    if(!role)return;
-  }
+  const eligible = actors.filter(actor => actor.isOwner && challengeTestChoices(actor).length);
+  if (!eligible.length) return ui.notifications.warn("No available tests for a character you own.");
+  const beginnerAbility = role => role.system.beginnerAbility || (["fighter","hunter","scout","survivalist"].includes(role.name.toLowerCase()) ? "health" : "will");
+  const selection = await SheetClass._openRollDialog(null, {
+    obstacle: challenge.obstacle, fixedObstacle: true, replyContext: { label: challenge.label, opponentId: challenge.actorId },
+    response: {
+      actors: eligible,
+      choicesFor: challengeTestChoices,
+      optionsFor: role => ({
+        isSkill: role.type === "role",
+        abilityKey: role.key ?? "",
+        beginnerLuck: role.type === "role" && Number(role.system.rating ?? 0) <= 0,
+        beginnerAbility: beginnerAbility(role)
+      })
+    }
+  });
+  if (!selection?.actor.isOwner) return;
+  const { actor, source: role, options } = selection;
+  const sheet = actor.sheet ?? { actor, render: () => {} };
   if (challenge.versus) {
     options.tieOpponent = (challenge.actorUuid ? globalThis.fromUuidSync?.(challenge.actorUuid) : null) ?? game.actors.get(challenge.actorId);
     options.tieOpposition = challenge.source;
   }
   const result=role.type==="ability"
     ? await rollChallengeAbility(SheetClass,sheet,role,options,challenge)
-    : await rollSkillWithOptions(SheetClass,sheet,role,options,{obstacle:challenge.obstacle,versus:challenge.versus,abilityKey});
+    : await rollSkillWithOptions(SheetClass,sheet,role,options,{obstacle:challenge.obstacle,versus:challenge.versus,abilityKey:beginnerAbility(role)});
   if(result){
     const reply=game.messages.get(actor.getFlag(NS,'lastUndoRoll'));
     if(reply)await reply.update({'flags.realm-guard.challengeResponse':{
@@ -185,7 +186,8 @@ export async function rollSkillWithOptions(SheetClass,sheet,role,options,{obstac
       const attempts=Math.min(needed,Number(current.system.beginnerAttempts??0)+1),update={'system.beginnerAttempts':attempts};
       if(attempts>=needed)update['flags.realm-guard.autoLearnRequestedBy']=game.user.id;
       await current.update(update);
-      if(attempts>=needed)await SheetClass._autoLearnSkill.call(sheet,current);else await sheet.render?.({force:true});
+      if (attempts >= needed) await SheetClass._autoLearnSkill.call(sheet, current);
+      else if (sheet.rendered) await sheet.render();
     }
     return result;
   });

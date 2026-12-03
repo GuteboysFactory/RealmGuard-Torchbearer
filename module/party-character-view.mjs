@@ -27,7 +27,7 @@ function partyCharacters(viewer = game.user) {
   return [...actors.values()].sort(byName);
 }
 
-function isPartyCharacter(actor, viewer = game.user) {
+export function isPartyCharacter(actor, viewer = game.user) {
   if (!actor || !isPlayer(viewer) || !viewer.active || actor.testUserPermission(viewer, "OWNER")
     || actor.ownership?.[viewer.id] === CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE) return false;
   return game.users.some(user => user.id !== viewer.id && assignedCharacter(user)?.id === actor.id);

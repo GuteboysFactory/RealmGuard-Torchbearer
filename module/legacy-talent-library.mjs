@@ -1,5 +1,6 @@
 import { legacyMixedPolishEnabled } from './legacy-mixed-scope.mjs';
 import { LEGACY_TALENTS } from './legacy-talent-catalog.mjs';
+import { postTalentLearned } from './talents.mjs';
 const NS='realm-guard',channel=`system.${NS}`,pending=new Map();
 const esc=v=>foundry.utils.escapeHTML(String(v??''));
 const primary=()=>game.users.filter(u=>u.active&&u.isGM).sort((a,b)=>a.id.localeCompare(b.id))[0];
@@ -58,8 +59,12 @@ async function saveCustom(data,actorId,sender,actorUuid=null){
   const item=await ItemClass.create({...doc,folder:folders.get(doc.system.minLevel),ownership:{default:CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER??2,[sender.id]:CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER}});
   // Creation is GM-authoritative so players without ITEM_CREATE still get both
   // the shared library reference and their own embedded copy exactly once.
-  try{const [embedded]=await actor.createEmbeddedDocuments('Item',[{...doc,flags:{[NS]:{...doc.flags[NS],customTalentLibraryId:item.id}}}]);return {itemId:item.id,embeddedId:embedded.id};}
+  let embedded;
+  try { [embedded] = await actor.createEmbeddedDocuments('Item', [{ ...doc, flags: { [NS]: { ...doc.flags[NS], customTalentLibraryId: item.id } } }]); }
   catch(error){await item.delete();throw error;}
+  try { await postTalentLearned(actor, embedded); }
+  catch (error) { console.warn('Realm Guard | Could not announce learned Talent', error); }
+  return { itemId: item.id, embeddedId: embedded.id };
 }
 export async function createCustomTalent(sheet){
   if(!legacyMixedPolishEnabled()||!sheet.isEditable||!sheet.actor?.isOwner)return;

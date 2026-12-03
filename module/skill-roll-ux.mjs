@@ -118,7 +118,7 @@ async function quickRollUntrained(event, target) {
   if (attempts >= needed) learningUpdate["flags.realm-guard.autoLearnRequestedBy"] = game.user.id;
   await current.update(learningUpdate);
   if (attempts >= needed) await this.constructor._autoLearnSkill.call(this, current);
-  else await this.render({ force: true });
+  else if (this.rendered) await this.render();
 }
 
 function makeActionButton(sheet, action, label, icon, title) {
@@ -166,13 +166,13 @@ function beginnerBucket(actor, role) {
   return ability === "will" || ability === "health" ? ability : "custom";
 }
 
-function untrainedSection(title, subtitle, cls, cards) {
+function untrainedSection(title, cls, cards) {
   if (!cards.length) return null;
   const section = document.createElement("section");
   section.className = `rg-untrained-ability-group ${cls}`;
   const head = document.createElement("header");
   head.className = "rg-untrained-ability-head";
-  head.innerHTML = `<div><strong>${title}</strong><small>${subtitle}</small></div><span>${cards.length}</span>`;
+  head.innerHTML = `<strong>${title}</strong><span>${cards.length}</span>`;
   const body = document.createElement("div");
   body.className = "rg-untrained-ability-grid";
   cards.forEach(card => body.append(card));
@@ -209,9 +209,9 @@ function decorateUntrained(sheet, root) {
   }
 
   container.replaceChildren();
-  const will = untrainedSection("WILL-BASED", "Mental and social Skills · Beginner's Luck uses Will", "is-will", buckets.will);
-  const health = untrainedSection("HEALTH-BASED", "Physical Skills · Beginner's Luck uses Health", "is-health", buckets.health);
-  const custom = untrainedSection("CUSTOM / CHOOSE", "Custom Skills without a fixed base ability", "is-custom", buckets.custom);
+  const will = untrainedSection("WILL-BASED", "is-will", buckets.will);
+  const health = untrainedSection("HEALTH-BASED", "is-health", buckets.health);
+  const custom = untrainedSection("CUSTOM / CHOOSE", "is-custom", buckets.custom);
   [will, health, custom].filter(Boolean).forEach(section => container.append(section));
   container.dataset.rgAbilitySplit = "true";
 }

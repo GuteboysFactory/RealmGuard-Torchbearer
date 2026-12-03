@@ -326,7 +326,8 @@ try {
    game.actors.get('ranger').system.resources.persona.value=0;game.actors.get('ranger').system.resources.fate.value=0;
    game.actors.get('ranger2').ownership={observer:3};
    await conflict.setPublicState(s);window.transportMessages=[];game.socket.emit=(_channel,message)=>transportMessages.push(structuredClone(message));
-   window.teamInitialCards=fx.messages.filter(message=>message.content.includes('First roll · Starting Disposition')).length;
+   window.countTeamRolls=()=>fx.messages.filter(message=>message.flags?.['realm-guard']?.conflictRoll&&message.flags['realm-guard'].conflictId==='stable-team').length;
+   window.teamInitialCards=countTeamRolls();
  });
  assert.deepEqual(await page.evaluate(async()=>{
    const s=conflict.currentState();const results=await Promise.all([conflict.reserveDispositionAuthoritative({side:'gm',token:'first'},s,fx.gm),conflict.reserveDispositionAuthoritative({side:'gm',token:'second'},s,fx.gm)]);
@@ -338,16 +339,18 @@ try {
  await page.locator('[data-dialog-action="roll"]').click();await page.evaluate(()=>teamGmPromise);
  assert.equal(await page.evaluate(()=>conflict.currentState().gm.disposition.current),6);
  await page.evaluate(()=>{game.user=fx.player;fx.dice.push([4,4,4]);window.teamPlayerPromise=conflict.rollDisposition('ranger',conflict.currentState());});
- await page.locator('[name="source"]').waitFor();assert.equal(await page.locator('[name="source"]').inputValue(),'');
- assert.ok(await page.locator('[name="source"] option[value="fighter"]').count());
- await page.locator('[name="source"]').selectOption('fighter');await page.locator('[data-dialog-action="continue"]').click();
+ await page.locator('[name="sourceQuery"]').waitFor();assert.equal(await page.locator('[name="sourceQuery"]').inputValue(),'');
+ await page.locator('[name="sourceQuery"]').fill('F');
+ assert.equal(await page.locator('[data-dialog-action="continue"]').isDisabled(),true);
+ await page.locator('.rg-roll-source-results').getByRole('button',{name:/Fighter/}).click();
+ await page.locator('[data-dialog-action="continue"]').click();
  await page.locator('.rg-roll-dialog').waitFor();await page.locator('[data-dialog-action="roll"]').click();
  await page.waitForFunction(()=>transportMessages.some(message=>message.intent==='reserveDispositionRoll'));
  await page.evaluate(async()=>{game.user=fx.gm;await conflict.onSocket(transportMessages.find(message=>message.intent==='reserveDispositionRoll'));});
  await page.evaluate(async()=>{game.user=fx.player;await conflict.onSocket(transportMessages.find(message=>message.type==='conflict-disposition-reply'));});
  await page.evaluate(()=>teamPlayerPromise);
  await page.evaluate(async()=>{game.user=fx.gm;for(const message of transportMessages.filter(message=>['submitDisposition','releaseDispositionRoll'].includes(message.intent)))await conflict.onSocket(message);});
- assert.deepEqual(await page.evaluate(()=>({stage:conflict.currentState().stage,gm:conflict.currentState().gm.disposition.current,team:conflict.currentState().ranger.disposition.current,newRollCards:fx.messages.filter(message=>message.content.includes('First roll · Starting Disposition')).length-teamInitialCards,diceLeft:fx.dice.length})),{stage:'allocation',gm:6,team:7,newRollCards:2,diceLeft:0});
+ assert.deepEqual(await page.evaluate(()=>({stage:conflict.currentState().stage,gm:conflict.currentState().gm.disposition.current,team:conflict.currentState().ranger.disposition.current,newRollCards:countTeamRolls()-teamInitialCards,diceLeft:fx.dice.length})),{stage:'allocation',gm:6,team:7,newRollCards:2,diceLeft:0});
  await page.evaluate(()=>conflict.rollDisposition('ranger',conflict.currentState()));assert.equal(await page.locator('#qa3-dialog').count(),0);
  // A participating player who is not the captain can distribute the shared total.
  await page.evaluate(()=>{game.user=fx.observer;conflict.renderConflictWindow(conflict.currentState(),{force:true});});
@@ -363,8 +366,12 @@ try {
  assert.deepEqual(await page.locator('.rg-conflict-admin button').evaluateAll(buttons=>buttons.map(button=>button.dataset.conflictAction)),['back','abort']);
  // Skill choice stays manual during action rolls too, including an off-list Skill.
  await page.evaluate(async()=>{const s=conflict.currentState();s.stage='action';s.revealed=[{index:0,gmAction:'attack',rangerAction:'attack',rangerActorId:'ranger',gmActorId:'enemy',gmMode:'independent',rangerMode:'independent'}];await conflict.setPublicState(s);game.user=fx.player;window.manualActionPromise=conflict.rollCurrentAction('ranger',s);});
- await page.locator('[name="source"]').waitFor();assert.equal(await page.locator('[name="source"]').inputValue(),'');await page.locator('[name="source"]').selectOption('fighter');
- await page.locator('[data-dialog-action="continue"]').click();await page.locator('.rg-roll-dialog').waitFor();await page.locator('[data-dialog-action="cancel"]').click();await page.evaluate(()=>manualActionPromise);
+ await page.locator('[name="sourceQuery"]').waitFor();assert.equal(await page.locator('[name="sourceQuery"]').inputValue(),'');
+ await page.locator('[name="sourceQuery"]').fill('F');
+ await page.locator('.rg-roll-source-results').getByRole('button',{name:/Fighter/}).click();
+ await page.locator('[data-dialog-action="continue"]').click();await page.locator('.rg-roll-dialog').waitFor();
+ assert.equal(await page.locator('.rg-roll-dialog [name="tapNature"]').isDisabled(),true,'Tap Nature explains the lack of Persona');
+ await page.locator('[data-dialog-action="cancel"]').click();await page.evaluate(()=>manualActionPromise);
  // A solo player receives the team total directly, without a distribution screen.
  await page.evaluate(async()=>{game.user=fx.gm;const s=baseState();s.id='stable-solo';s.stage='disposition';s.ranger.participantIds=['ranger'];s.dispositionAllocationRequired=false;s.equipmentRequired=true;s.gm.disposition={start:0,current:0,rolled:false};s.ranger.disposition={start:0,current:0,rolled:false};await conflict.setPublicState(s);await conflict.gmApplyDisposition({side:'gm',disposition:6},s);await conflict.gmApplyDisposition({side:'ranger',disposition:7},conflict.currentState());});
  assert.equal(await page.evaluate(()=>conflict.currentState().stage),'equipment');assert.equal(await page.locator('[data-conflict-action="allocate-disposition"]').count(),0);

@@ -110,13 +110,19 @@ Dubbelklicka på din token eller öppna karaktären från **Actors**. De tre huv
 | Slå, lägga till eller redigera en färdighet | **Skills** |
 | Se vad karaktären bär och var det ligger | **Inventory & Gear** |
 
-I Legacy Mixed väljer ägaren **Sheet layout → Follow world default**, **Compact** eller **Detailed**. Compact behåller den samlade överdelen när du byter mellan huvudflikarna. Nature, Will, Health, Resources, Circles, Conditions och **Custom Roll** finns vid överdelen. Klicka på **Nature**, **Belief**, **Goal**, **Instinct** eller **Creed** för att byta berättelsefält. Nature-rutan visar själva värdet, maximum och Tax.
+I Legacy Mixed väljer ägaren **Sheet layout → Follow world default**, **Compact**, **Super Compact** eller **Detailed**. Compact behåller den samlade överdelen när du byter mellan huvudflikarna. Nature, Will, Health, Resources, Circles, Conditions och **Custom Roll** finns vid överdelen. Klicka på **Nature**, **Belief**, **Goal**, **Instinct** eller **Creed** för att byta berättelsefält. Nature-rutan visar själva värdet, maximum och Tax.
+
+**Super Compact** visar nivå och spenderad Fate/Persona ovanför namnet, de fyra förmågorna nedanför och **Conditions** ovanför **Circles**. **Station / Rank**, **Homeland** och **Age** finns under **Background**. **Overview** visar alla fem berättelsefält ovanför Wises, Traits och Talents. När Adventurer’s Tome lägger till **Character Information** kan du öppna den med pilen längst ned i Overview.
 
 GM väljer **Legacy Mixed · Default player sheet** i världens inställningar. **Legacy Mixed · Apply default to all player sheets** använder världens layout tillfälligt på alla blad. Spelarnas egna val används igen när den tvingande inställningen stängs av.
 
 Exempel vid bordet. Öppna **Skills** för att slå Scout och stanna på fliken när du sedan behöver titta på Conditions. I Compact finns Conditions kvar i överdelen. Byt till **Inventory & Gear** för att se utrustningen.
 
 ![Compact-bladet med Pass Checks-pilen vid Checks högst upp till höger](assets/ui/manual/character-sheet.png)
+
+### Miniblad på kartan
+
+I Legacy Mixed håller du nere **Shift** och för musen över en token du har rätt att se. Minibladet visar Belief, Goal, Instinct, Traits, Abilities och tränade Skills. När du styr karaktären kan du föra pekaren över till minibladet och klicka på en Skill eller Ability för att öppna den vanliga slagdialogen. Släpp **Shift** för att stänga minibladet.
 
 ### Privata karaktärsanteckningar
 
@@ -188,10 +194,12 @@ Om ett slag behöver korrigeras, öppna dess chattkort och välj **Undo** när k
 
 **Versus** jämför två slag. Använd det när en motståndares handling sätter motståndet, till exempel när en spejare försöker passera en vakt som håller utkik.
 
-1. Välj **Versus** i slagdialogen och ange ett mål där valet erbjuds. Välj motståndare via kartan eller listan i den dialog som överblickar motståndare. För en utmaning i chatten svarar motparten genom **Respond** och väljer den relevanta Skillen eller Abilityn.
+1. I Legacy Mixed väljer du **Versus** för att skicka en utmaning. Välj motståndare i **On this map** eller sök på namn. Motståndarens ägare eller GM klickar på **Respond** i chatten. Skriv de första bokstäverna i en Skill eller Ability högst upp i slagfönstret och välj en träff för att visa alternativen för slaget.
 2. När båda har slagit jämför systemet antalet framgångar. Vid lika resultat står det **TIE**.
 3. I Legacy Mixed får båda kända deltagare ett gemensamt tiebreaker-kort. Varje sida väljer och bekräftar en tillgänglig förmåga, exempelvis **Will**, **Health** eller **Nature**. Klicka på knappen för din egen karaktär. Den anger vilket Ability du slår. GM slår för en GM-styrd motståndare.
 4. Kortet visar vilken sida som återstår och därefter vinnare och marginal. Vid en andra tie mellan spelarkaraktärer avgör GM. Mot en GM-styrd motståndare går den andra tien till GM-sidan. En anonym utmaning har manuell tiehantering.
+
+Välj **Manual Versus** när motståndarens resultat redan är känt. Ange antalet lyckade tärningar i **Opponent successes** och slå din egen pool med eventuella **Extra Dice**. Chattkortet jämför resultaten. Lika resultat avgörs vid bordet.
 
 ### Otränade Skills, Learning och framsteg
 
@@ -276,6 +284,8 @@ I Legacy Mixed utgår **Level & Talents** från faktiskt spenderad Fate och Pers
 
 **Pass Checks** överför en Check mellan spelarkaraktärer. Använd det till exempel när en patrolkamrat behöver ett extra försök.
 
+I Legacy Mixed visar cirkeln längst till höger på spelarraden i Foundrys spelarlista hur många Checks spelarens rollperson har, inklusive noll. Siffran uppdateras när Checks tjänas, används eller skickas vidare. GM kan även klicka på **−** eller **+** vid cirkeln för att rätta antalet ett steg i taget.
+
 1. Öppna din PC och klicka på pilen bredvid **Checks**.
 2. Skriv rollpersonens namn i **Search patrol-mates**, välj mottagare och ange antal när dialogen erbjuder det. I Legacy Mixed är mottagaren normalt en patrolkamrat som saknar Checks.
 3. Välj **Pass Check**. Kontrollera nya saldon och chattkortet som visar överföringen. Om mottagaren inte syns, kontrollera Actor-ägarskap, vald spelarkaraktär och mottagarens behörighet.
@@ -342,6 +352,8 @@ En NPC som skapas med de här verktygen sparas som en redigerbar Actor. Välj ar
 | Flera NPC:er som hör ihop | Öppna **Quick NPC Library → Group Templates**. Välj en grupp, granska medlemmarna och bekräfta vilka som ska skapas. |
 
 I Legacy Mixed väljer du **Sheet type → NPC**, **Monster** eller **Animal**. Bladet visar Nature och descriptors samt Will, Health, Resources och Circles. **Quick Skills** visar tränade Skills. **NPC Notes** används för exempelvis motivation, specialregler eller taktik. På bladet finns även Conditions, Traits, Wises, Talents, Tokens of Power och utrustning.
+
+Öppna **Quick Skills → + Skill** för att lägga till en standardfärdighet. Sök på namnet, välj under **Skill**, ange **Rating** och klicka på **Save Skill**. Om NPC:n redan har färdigheten uppdateras dess rating. Välj **Custom Skill…** för att skapa en egen färdighet.
 
 Dra en stödd Item från ett compendium till NPC-bladet. Realm Guard tolkar dess typ, till exempel Skill, Wise, Trait, Gear, Condition, Talent eller Token of Power. För Skills väljer du värdet. En kanonisk förmåga som redan finns på 0D aktiveras i sin befintliga post. För andra Items kan du få ett val om en post med samma namn redan finns.
 
@@ -520,6 +532,8 @@ Nature bygger på hur handlingen utförs. Borins **Ståndaktighet** kan passa om
 ### Använd relationerna när gruppen behöver hjälp
 
 En relation blir lättare att använda när den har en plats, ett yrke och en anledning att bry sig. Om Borin söker stöd nära Erebor kan han börja med Rúnas verkstad. Öppna **Character → Relationships**, läs personens plats och anteckning och beskriv vad Borin ber om.
+
+I Legacy Mixed kan GM klicka på **Edit** på ett relationskort, även om relationen skapades vid rekrytering. Rätta uppgifterna eller välj en annan NPC under **Linked Actor** och klicka på **Save Changes**. Relationens status och historik ligger kvar på samma kort.
 
 Om gruppen behöver slå för att hitta någon öppnar spelaren **Circles**. När profilen erbjuder **Known Person** kan ni välja den redan sparade kontakten. Använd **Find New Person** när rollpersonen söker en ny kontakt. Granska Ob och följ sedan upp om kontakten faktiskt sparades på bladet. GM avgör vad personen vill och kan hjälpa till med i scenen.
 

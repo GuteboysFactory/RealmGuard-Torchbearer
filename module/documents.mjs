@@ -504,11 +504,11 @@ export class RealmGuardActor extends Actor {
     };
   }
 
-  _resultSummaryHTML(successes, target, { versus = false, targetLabel = "Obstacle", challengeTarget = null, npcObstacle = false } = {}) {
+  _resultSummaryHTML(successes, target, { versus = false, targetLabel = "Obstacle", challengeTarget = null, npcObstacle = false, manualVersus = false } = {}) {
     if (npcObstacle) return `<div class="rg-result-summary"><span><b>Ob for players</b><strong>${successes}</strong></span></div>`;
     if (challengeTarget) return `<div class="rg-result-summary"><span><b>Successes</b><strong>${Number(successes ?? 0)}</strong></span><span class="rg-result-final"><strong>Versus · ${foundry.utils.escapeHTML(challengeTarget.name)}</strong><small>Waiting for response</small></span></div>`;
     const r = this._resultData(successes, target, { versus });
-    return rollCardOutcome(successes, target, { ...r, targetLabel, detail: r.tied ? "Tiebreaker pending" : "" });
+    return rollCardOutcome(successes, target, { ...r, targetLabel: manualVersus ? "Opponent successes" : targetLabel, detail: r.tied ? (manualVersus ? "Resolve the tie at the table" : "Tiebreaker pending") : "" });
   }
 
   _natureState() {
@@ -538,7 +538,7 @@ export class RealmGuardActor extends Actor {
     return Math.max(1,Number(result.margin||1));
   }
 
-  async rollRole(role, { talentUse = null,  modifier = 0, extraDice = 0, help = [], obstacle = 1, versus = false, persona = 0, traitId = null, traitMode = "help", wiseId = null, tokenPowerId = null, ignoreConditions = false, tapNature = false, natureScope = "within", tieOpponent = null, tieOpposition = null, challengeTarget = null, countLearning = false, npcObstacle = false } = {}) {
+  async rollRole(role, { talentUse = null,  modifier = 0, extraDice = 0, help = [], obstacle = 1, versus = false, manualVersus = false, persona = 0, traitId = null, traitMode = "help", wiseId = null, tokenPowerId = null, ignoreConditions = false, tapNature = false, natureScope = "within", tieOpponent = null, tieOpposition = null, challengeTarget = null, countLearning = false, npcObstacle = false } = {}) {
     let rollChat = null;
     if (!claimActorRoll(this)) return ui.notifications.warn("Realm Guard: Finish the pending chat choices for this character first.");
     try {
@@ -605,11 +605,11 @@ export class RealmGuardActor extends Actor {
       versus ? "Versus test" : ""
     ].filter(Boolean);
     const content = choices => compactRollCard({
-      title: role.name, kind: npcObstacle ? "NPC Obstacle" : versus || challengeTarget ? "Versus" : "", pool: dice, entries,
+      title: role.name, kind: npcObstacle ? "NPC Obstacle" : manualVersus ? "Manual Versus" : versus || challengeTarget ? "Versus" : "", pool: dice, entries,
       support: playerTurnSpendHtml(turnSpend) + rollCardNotes(specialNotes) + rollCardTeamwork(help)
         + rollCardSpent(personaDice + Number(tapNature) + Number(wiseResult.personaSpent ?? 0), spendFate) + choices + natureTaxText,
       history: rollCardDiceHistory(initialFaces, wiseResult, tokenResult, bonusFaces), faces,
-      outcome: this._resultSummaryHTML(successes, obstacle, { versus, targetLabel: versus ? "Target / Obstacle" : "Obstacle", challengeTarget, npcObstacle })
+      outcome: this._resultSummaryHTML(successes, obstacle, { versus, targetLabel: versus ? "Target / Obstacle" : "Obstacle", challengeTarget, npcObstacle, manualVersus })
     });
     const source = {name:role.name, kind:"role", itemId:role.id};
     const versusTie = result.tied ? versusTieState(this, source, tieOpponent, tieOpposition) : null;
@@ -618,7 +618,7 @@ export class RealmGuardActor extends Actor {
     } catch (error) { await rollChat?.interrupt(); throw error; } finally { releaseActorRoll(this); }
   }
 
-  async rollAbility(abilityKey, { talentUse = null, modifier = 0, extraDice = 0, help = [], obstacle = 1, versus = false, persona = 0, traitId = null, traitMode = "help", wiseId = null, tokenPowerId = null, ignoreConditions = false, tapNature = false, natureScope = "within", natureUse = "within", doubleTapNature = false, opponent = null, opposition = null, tieOpponent = opponent, tieOpposition = opposition, challengeTarget = null, countLearning = false } = {}) {
+  async rollAbility(abilityKey, { talentUse = null, modifier = 0, extraDice = 0, help = [], obstacle = 1, versus = false, manualVersus = false, persona = 0, traitId = null, traitMode = "help", wiseId = null, tokenPowerId = null, ignoreConditions = false, tapNature = false, natureScope = "within", natureUse = "within", doubleTapNature = false, opponent = null, opposition = null, tieOpponent = opponent, tieOpposition = opposition, challengeTarget = null, countLearning = false } = {}) {
     let rollChat = null;
     if (!claimActorRoll(this)) return ui.notifications.warn("Realm Guard: Finish the pending chat choices for this character first.");
     try {
@@ -680,12 +680,12 @@ export class RealmGuardActor extends Actor {
       spendFate?"Fate: Open 6s":""
     ].filter(Boolean);
     const content = choices => compactRollCard({
-      title: label, kind: versus || challengeTarget ? "Versus" : "", pool: dice, entries,
+      title: label, kind: manualVersus ? "Manual Versus" : versus || challengeTarget ? "Versus" : "", pool: dice, entries,
       support: playerTurnSpendHtml(turnSpend) + rollCardNotes(specialNotes) + rollCardTeamwork(help)
         + rollCardSpent(personaDice + Number(tapNature) + Number(doubleTapNature) + Number(wiseResult.personaSpent ?? 0), spendFate) + choices + taxText,
       history: rollCardDiceHistory(initialFaces, wiseResult, tokenResult, bonusFaces),
       extraHistory: oppositionLine, faces: finalFaces,
-      outcome: this._resultSummaryHTML(successes, target, { versus, targetLabel: opponentLabel, challengeTarget })
+      outcome: this._resultSummaryHTML(successes, target, { versus, targetLabel: opponentLabel, challengeTarget, manualVersus })
     });
     const versusTie = result.tied ? versusTieState(this, {name:label, kind:"ability"}, tieOpponent, tieOpposition) : null;
     await rollChat.finish(content, {includeInitialRoll: false, versusTie, testSource:{name:label, kind:"ability", key}, directedVersus: challengeTarget && { target:challengeTarget, obstacle:successes, countLearning, help, tapNature, natureScope, natureUse, doubleTapNature }});
@@ -728,7 +728,7 @@ export class RealmGuardActor extends Actor {
     } catch (error) { await rollChat?.interrupt(); throw error; } finally { releaseActorRoll(this); }
   }
 
-  async rollBeginnerLuck(role, { talentUse = null,  abilityKey = "will", modifier = 0, extraDice = 0, help = [], obstacle = 1, versus = false, persona = 0, traitId = null, traitMode = "help", wiseId = null, tokenPowerId = null, opponent = null, opposition = null, countLearning = true, tapNature = false, natureScope = "within", tieOpponent = null, tieOpposition = null, challengeTarget = null, npcObstacle = false } = {}) {
+  async rollBeginnerLuck(role, { talentUse = null,  abilityKey = "will", modifier = 0, extraDice = 0, help = [], obstacle = 1, versus = false, manualVersus = false, persona = 0, traitId = null, traitMode = "help", wiseId = null, tokenPowerId = null, opponent = null, opposition = null, countLearning = true, tapNature = false, natureScope = "within", tieOpponent = null, tieOpposition = null, challengeTarget = null, npcObstacle = false } = {}) {
     let rollChat = null;
     if (!claimActorRoll(this)) return ui.notifications.warn("Realm Guard: Finish the pending chat choices for this character first.");
     try {
@@ -822,12 +822,12 @@ export class RealmGuardActor extends Actor {
     ];
     const learningText = `<p class="rg-beginner-learning"><b>Learning:</b> ${Math.min(needed, currentAttempts + (countLearning && !result.tied && !challengeTarget ? 1 : 0))} / ${needed} Beginner's Luck attempts <small>(${countLearning ? (result.tied || challengeTarget ? "result pending — not recorded yet" : "pass/fail does not matter") : "not counted for learning"})</small></p>`;
     const content = choices => compactRollCard({
-      title: role.name, kind: "Beginner's Luck", pool: dice, entries,
+      title: role.name, kind: manualVersus ? "Manual Versus · Beginner's Luck" : "Beginner's Luck", pool: dice, entries,
       support: playerTurnSpendHtml(turnSpend) + rollCardNotes([assist.blockedWise && "Wise blocked by Angry", this._traitChatText(assist, earnedTraitChecks), this._tokenPowerChatText(power, tokenResult)])
         + rollCardTeamwork(help) + rollCardSpent(personaDice + Number(tapNature) + Number(wiseResult.personaSpent ?? 0), spendFate) + choices + natureTaxText + (npcObstacle ? "" : learningText),
       history: rollCardDiceHistory(initialFaces, wiseResult, tokenResult, bonusFaces),
       extraHistory: opponent ? `<p><b>Opponent:</b> ${esc(opponent.name)} · ${esc(opposition.name)} · ${opponentDice}D ${diceFacesHtml(opponentFaces)} · ${target} successes</p>` : "",
-      faces, outcome: this._resultSummaryHTML(successes, target, { versus: Boolean(opponent) || versus, targetLabel, challengeTarget, npcObstacle })
+      faces, outcome: this._resultSummaryHTML(successes, target, { versus: Boolean(opponent) || versus, targetLabel, challengeTarget, npcObstacle, manualVersus })
     });
     if (result.tied && !versusTie) versusTie = versusTieState(this, source, tieOpponent, tieOpposition);
     await rollChat.finish(content, {includeInitialRoll: false, versusTie, testSource:source, npcObstacle: npcObstacle ? successes : null, directedVersus: challengeTarget && { target:challengeTarget, obstacle:successes, countLearning, help, tapNature, natureScope }});

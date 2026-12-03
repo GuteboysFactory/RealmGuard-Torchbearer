@@ -1,18 +1,23 @@
 import { isAvailableSkill } from './default-skills.mjs';
 import { legacyMixedPolishEnabled } from './legacy-mixed-scope.mjs';
 import { rollSkillWithOptions } from './legacy-chat-actions.mjs';
+import { chooseRollSource } from './roll-source-picker.mjs';
 export async function rollNpcObstacle(sheet,SheetClass,role=null){
   if(!legacyMixedPolishEnabled()||!game.user?.isGM||!sheet.actor?.isOwner)return;
-  role??=sheet.actor.items.filter(i=>i.type==='role'&&isAvailableSkill(i.name)&&Number(i.system.rating)>0).sort((a,b)=>Number(b.system.rating)-Number(a.system.rating))[0];
-  if(!role)return SheetClass._customRoll.call(sheet);
-  while(true){
-    const beginner=Number(role.system.rating??0)<=0;
-    const abilityKey=role.system.beginnerAbility||sheet.actor._tiebreakOptions?.(role.name,'role')?.[0]||'will';
-    const options=await SheetClass._openRollDialog.call(sheet,role,{obstacle:0,fixedObstacle:true,npcObstacle:true,beginnerLuck:beginner,beginnerAbility:abilityKey,replyContext:{label:'NPC Obstacle',actorIds:[sheet.actor.id]}});
-    if(!options)return;
-    if(options.replySelection){role=sheet.actor.items.get(options.replySelection.skillId);if(!role||role.type!=='role')return;continue;}
-    return rollSkillWithOptions(SheetClass,sheet,role,{...options,npcObstacle:true,countLearning:false},{obstacle:0,abilityKey});
+  if (!role) {
+    const choices = sheet.actor.items.filter(item => item.type === 'role' && isAvailableSkill(item.name) && Number(item.system.rating) > 0);
+    if (!choices.length) return SheetClass._customRoll.call(sheet);
+    const selection = await chooseRollSource([sheet.actor], () => choices, { title: 'NPC Obstacle' });
+    if (!selection) return;
+    role = selection.source;
   }
+  const beginner = Number(role.system.rating ?? 0) <= 0;
+  const abilityKey = role.system.beginnerAbility || sheet.actor._tiebreakOptions?.(role.name,'role')?.[0] || 'will';
+  const options = await SheetClass._openRollDialog.call(sheet, role, {
+    obstacle: 0, fixedObstacle: true, npcObstacle: true, beginnerLuck: beginner, beginnerAbility: abilityKey
+  });
+  if (!options) return;
+  return rollSkillWithOptions(SheetClass, sheet, role, { ...options, npcObstacle: true, countLearning: false }, { obstacle: 0, abilityKey });
 }
 export function installNpcObstacleTools(sheet,SheetClass){
   if(!legacyMixedPolishEnabled()||!game.user?.isGM||!sheet.isEditable)return;

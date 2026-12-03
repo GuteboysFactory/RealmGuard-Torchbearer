@@ -141,7 +141,7 @@ function renderRequesterSession(sessionId) {
     ${["waiting", "review"].includes(row.status) ? `<button type="button" data-rg-dismiss-help="${esc(row.userId)}" aria-label="Stop waiting for ${esc(row.actorName)}">×</button>` : ""}
   </div>`).join("");
   const rollButton = root.closest("form")?.querySelector('[data-action="roll"],[data-dialog-action="roll"]');
-  if (rollButton) rollButton.disabled = waiting;
+  if (rollButton) rollButton.disabled = waiting || rollButton.dataset.rgRollSelectionMissing === "true";
   const button = root.querySelector("[data-rg-teamwork-ask]");
   if (button) button.disabled = waiting;
   const wise = root.querySelector('[name="wiseId"]');

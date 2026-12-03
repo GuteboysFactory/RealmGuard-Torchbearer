@@ -1,6 +1,7 @@
 import {
   createSocialNetworkServices,
   buildLegacySocialNetworkSnapshot,
+  currentLegacyPerson,
   SOCIAL_NETWORK_SCHEMA_VERSION,
   SOCIAL_NETWORK_MIGRATION_VERSION,
   RelationshipRole,
@@ -262,10 +263,21 @@ export async function requestM8EnmityDecision(actorOrId, context = {}) {
 }
 
 export async function updateM8Person(actorOrId, personId, data = {}) {
-  if (!game.user?.isGM) throw new Error("Dynamic Contact editing is GM-only during M8 migration.");
   const actor = actorRef(actorOrId);
-  if (!actor) throw new Error("Could not resolve Ranger Actor.");
+  if (!actor || actor.type !== "character") throw new Error("Could not resolve Ranger Actor.");
+  if (!game.user?.isGM) throw new Error("Only the GM can edit relationship details.");
+  if (data.actorUuid && !relationshipActorCandidates(actor).some(candidate => candidate.uuid === data.actorUuid)) {
+    throw new Error("The selected Actor is unavailable for linking.");
+  }
   return services().social.updatePerson(actor, personId, data);
+}
+
+export function relationshipActorCandidates(actor) {
+  const self = actor.isToken ? actor.token?.actorId : actor.id;
+  return (game.actors?.contents ?? [])
+    .filter(candidate => candidate.id !== self && ["character", "npc"].includes(candidate.type)
+      && (game.user?.isGM || candidate.testUserPermission?.(game.user, "LIMITED")))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
 function linkedActorView(actorUuid = "") {
@@ -294,12 +306,10 @@ export function buildM8RelationshipSheetView(actorOrId) {
   const storedRelationships = new Map((stored?.relationships ?? []).map(relationship => [relationship.id, relationship]));
 
   const people = legacy.people.map(person => {
-    const normalized = storedPeople.get(person.id);
+    const currentPerson = currentLegacyPerson(person, storedPeople.get(person.id));
     return Object.freeze({
-      ...person,
-      notes: normalized?.notes || person.notes || "",
-      actorUuid: normalized?.actorUuid || "",
-      actorLink: linkedActorView(normalized?.actorUuid || "")
+      ...currentPerson,
+      actorLink: linkedActorView(currentPerson.actorUuid)
     });
   });
   for (const person of stored?.people ?? []) {

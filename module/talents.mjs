@@ -2,6 +2,7 @@ import { legacyMixedPolishEnabled } from "./legacy-mixed-scope.mjs";
 import { fitWindowToViewport } from "./window-position-service.mjs";
 import { progressionView } from "./progression.mjs";
 import { LEGACY_TALENTS, LEGACY_TALENT_LEVEL_NOTES } from "./legacy-talent-catalog.mjs";
+import { ADVANCEMENT_SOUND } from "./advancement.mjs";
 
 const esc = value => foundry.utils.escapeHTML(String(value ?? ""));
 
@@ -182,6 +183,14 @@ export async function resetTalentSessionState(actor) {
   return reset;
 }
 
+export async function postTalentLearned(actor, talent, description = talent.system?.description) {
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    sound: ADVANCEMENT_SOUND,
+    content: `<div class="realm-guard rg-talent-chat"><h3><i class="fa-solid fa-sparkles"></i> ${esc(actor.name)} learns ${esc(talent.name)}</h3><p>${esc(description)}</p></div>`
+  });
+}
+
 export async function chooseTalentForActor(actor) {
   if (!actor || actor.type !== "character") return ui.notifications.warn("Realm Guard: Talents belong to Rangers.");
   if (!game.user?.isGM && !actor.testUserPermission?.(game.user, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER)) return ui.notifications.warn("Realm Guard: Only the Ranger owner or GM can choose this Ranger's Talent.");
@@ -228,7 +237,7 @@ export async function chooseTalentForActor(actor) {
     conflict: { usedId: "" }
   }}]);
   if (created) {
-    await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="realm-guard rg-talent-chat"><h3><i class="fa-solid fa-sparkles"></i> ${esc(actor.name)} learns ${esc(created.name)}</h3><p>${esc(talent.description)}</p></div>` });
+    await postTalentLearned(actor, created, talent.description);
     ui.notifications.info(`Realm Guard: ${actor.name} chose Talent — ${created.name}.`);
   }
   return created ?? null;

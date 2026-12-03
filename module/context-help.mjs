@@ -1,6 +1,7 @@
 const NS = "realm-guard";
 
 let helpTooltip = null;
+let helpTarget = null;
 let activeSmartSelect = null;
 let mutationObserver = null;
 
@@ -100,6 +101,7 @@ function pointerPoint(event) {
 function removeHelpTooltip() {
   helpTooltip?.remove?.();
   helpTooltip = null;
+  helpTarget = null;
 }
 
 function positionHelpTooltip(event) {
@@ -116,15 +118,17 @@ function positionHelpTooltip(event) {
   helpTooltip.style.top = `${Math.max(margin, top)}px`;
 }
 
-function showHelpTooltip(text, event, title = "") {
-  const body = plain(text);
+function showHelpTooltip(target, event) {
+  const body = plain(target.dataset.rgHelp);
   if (!body) return;
+  const title = target.dataset.rgHelpTitle || "";
   removeHelpTooltip();
   const element = document.createElement("div");
   element.className = "rg-context-help-tooltip";
   element.innerHTML = `${title ? `<b>${esc(title)}</b>` : ""}<span>${esc(body)}</span>`;
   document.body.append(element);
   helpTooltip = element;
+  helpTarget = target;
   positionHelpTooltip(event);
 }
 
@@ -186,6 +190,7 @@ function closeSmartSelect(wrapper = activeSmartSelect) {
   wrapper.classList.remove("is-open");
   const trigger = wrapper.querySelector(".rg-smart-select-trigger");
   const menu = wrapper._rgSmartMenu;
+  if (helpTarget && menu?.contains(helpTarget)) removeHelpTooltip();
   menu?.classList?.remove("is-open");
   trigger?.setAttribute("aria-expanded", "false");
   activeSmartSelect = activeSmartSelect === wrapper ? null : activeSmartSelect;
@@ -300,12 +305,16 @@ function enhanceSelect(select) {
     event.stopPropagation();
     if (trigger.disabled) return;
     const opening = !wrapper.classList.contains("is-open");
+    if (!opening) {
+      closeSmartSelect(wrapper);
+      return;
+    }
     if (activeSmartSelect && activeSmartSelect !== wrapper) closeSmartSelect(activeSmartSelect);
-    wrapper.classList.toggle("is-open", opening);
-    menu.classList.toggle("is-open", opening);
-    trigger.setAttribute("aria-expanded", String(opening));
-    activeSmartSelect = opening ? wrapper : null;
-    if (opening) positionSmartMenu(wrapper);
+    wrapper.classList.add("is-open");
+    menu.classList.add("is-open");
+    trigger.setAttribute("aria-expanded", "true");
+    activeSmartSelect = wrapper;
+    positionSmartMenu(wrapper);
   });
   trigger.addEventListener("keydown", event => {
     if (!["ArrowDown", "Enter", " "].includes(event.key)) return;
@@ -342,20 +351,22 @@ function scanAddedNode(node) {
 export function installContextHelp() {
   document.addEventListener("pointerover", event => {
     const target = event.target?.closest?.("[data-rg-help]");
-    if (!target) return;
-    const text = target.dataset.rgHelp;
-    if (!plain(text)) return;
-    showHelpTooltip(text, event, target.dataset.rgHelpTitle || "");
+    if (target && target !== helpTarget) showHelpTooltip(target, event);
   }, true);
   document.addEventListener("pointermove", event => {
-    if (helpTooltip) positionHelpTooltip(event);
+    if (!helpTarget) return;
+    if (!helpTarget.isConnected || event.target?.closest?.("[data-rg-help]") !== helpTarget) removeHelpTooltip();
+    else positionHelpTooltip(event);
   }, true);
   document.addEventListener("pointerout", event => {
-    const target = event.target?.closest?.("[data-rg-help]");
-    if (!target) return;
-    if (target.contains(event.relatedTarget)) return;
+    if (!helpTarget || event.target?.closest?.("[data-rg-help]") !== helpTarget) return;
+    if (event.relatedTarget instanceof Node && helpTarget.contains(event.relatedTarget)) return;
     removeHelpTooltip();
   }, true);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") removeHelpTooltip();
+  }, true);
+  window.addEventListener("blur", removeHelpTooltip);
   document.addEventListener("click", event => {
     if (!activeSmartSelect) return;
     const inTrigger = event.target?.closest?.(".rg-smart-select") === activeSmartSelect;
@@ -375,6 +386,7 @@ export function installContextHelp() {
     enhanceRealmGuardSelects(document);
     if (mutationObserver) mutationObserver.disconnect();
     mutationObserver = new MutationObserver(records => {
+      if (helpTarget && !helpTarget.isConnected) removeHelpTooltip();
       for (const record of records) for (const node of record.addedNodes ?? []) scanAddedNode(node);
       for (const menu of document.querySelectorAll(".rg-smart-select-menu")) {
         const wrapper = menu._rgSmartWrapper;

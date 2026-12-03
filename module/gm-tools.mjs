@@ -8,6 +8,8 @@ import { tokenPowerOptionViews } from "./tokens-of-power.mjs";
 import { openContentStudio } from "./content-studio.mjs";
 import { baselineObstacle, liveRollObstacle, obstacleMode, OBSTACLE_MODES, OBSTACLE_MODE_HELP, setBaselineObstacle, setLiveRollObstacle, resetLiveRollObstacle, setObstacleMode, obstacleDifficultyText } from "./obstacles.mjs";
 import { openNpcTemplateLibrary } from "./npc-builder.mjs";
+import { challengeTestChoices } from "./legacy-chat-actions.mjs";
+import { chooseRollSource } from "./roll-source-picker.mjs";
 
 const esc = value => foundry.utils.escapeHTML(String(value ?? ""));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, Number(value ?? 0)));
@@ -297,6 +299,18 @@ export async function createQuickNpc() {
 export async function quickActorRoll(actor) {
   if (!game.user?.isGM) return ui.notifications.warn("Realm Guard: Quick Roll is GM only.");
   if (!actor || !["npc", "character"].includes(actor.type)) return ui.notifications.warn("Realm Guard: Select a Ranger or NPC for Quick Roll.");
+  if (legacyMixedPolishEnabled()) {
+    const selection = await chooseRollSource([actor], subject => challengeTestChoices(subject)
+      .filter(choice => choice.type === "ability" || Number(choice.system.rating) > 0),
+    { title: `Roll · ${actor.name}` });
+    if (!selection || !actor.isOwner) return;
+    const { source } = selection;
+    const sheet = actor.sheet;
+    if (source.type === "ability") {
+      return sheet.constructor._rollAbility.call(sheet, null, { dataset: { ability: source.key } });
+    }
+    return sheet.constructor._rollRole.call(sheet, null, { closest: () => ({ dataset: { itemId: source.id } }) });
+  }
   const roles = actor.items.filter(item => item.type === "role" && Number(item.system.rating ?? 0) > 0).sort((a,b) => a.name.localeCompare(b.name));
   const rollChoices = [
     ...roles.map(role => ({ value: `role:${role.id}`, label: `${role.name} · ${Number(role.system.rating)}D` })),

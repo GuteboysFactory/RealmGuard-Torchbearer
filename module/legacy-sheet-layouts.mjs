@@ -5,7 +5,7 @@ const DEFAULT_KEY = "legacyCharacterSheetLayout";
 const FORCE_KEY = "legacyCharacterSheetForceDefault";
 const CHARACTER_FLAG = "characterSheetLayout";
 const NPC_FLAG = "npcSheetLayout";
-const PC_LAYOUTS = {world: "Follow world default", compact: "Compact", detailed: "Detailed"};
+const PC_LAYOUTS = {world: "Follow world default", compact: "Compact", "super-compact": "Super Compact", detailed: "Detailed"};
 const NPC_LAYOUTS = {npc: "NPC", monster: "Monster", animal: "Animal"};
 
 function setting(key, fallback) {
@@ -16,7 +16,8 @@ function setting(key, fallback) {
 export function characterSheetLayout(actor) {
   const saved = actor.getFlag?.(NS, CHARACTER_FLAG);
   const preferred = Object.hasOwn(PC_LAYOUTS, saved) ? saved : "world";
-  const standard = setting(DEFAULT_KEY, "compact") === "detailed" ? "detailed" : "compact";
+  const defaultLayout = setting(DEFAULT_KEY, "compact");
+  const standard = defaultLayout !== "world" && Object.hasOwn(PC_LAYOUTS, defaultLayout) ? defaultLayout : "compact";
   const forced = setting(FORCE_KEY, false) === true;
   return {preferred, standard, forced, effective: forced || preferred === "world" ? standard : preferred};
 }
@@ -39,7 +40,7 @@ export function installLegacySheetLayoutSettings() {
     name: "Legacy Mixed · Default player sheet",
     hint: "Used by characters that follow the world default.",
     scope: "world", config: true, type: String, default: "compact",
-    choices: {compact: PC_LAYOUTS.compact, detailed: PC_LAYOUTS.detailed}, onChange: refreshSheets
+    choices: Object.fromEntries(Object.entries(PC_LAYOUTS).filter(([key]) => key !== "world")), onChange: refreshSheets
   });
   game.settings.register(NS, FORCE_KEY, {
     name: "Legacy Mixed · Apply default to all player sheets",

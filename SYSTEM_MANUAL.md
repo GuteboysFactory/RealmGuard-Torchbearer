@@ -83,11 +83,17 @@ Will 3, Health 4, Fate 1, Persona 1, and the experience budget are shared starti
 
 Under **Character**, **Overview** has Wises, Traits, and **Level & Talents**. **Background** has history and Concept in Compact, **Relationships** has contacts, and **Notes** holds your notes. Use **Skills** to roll and edit Skills and **Inventory & Gear** for carried items.
 
-In Legacy Mixed use **Sheet layout → Follow world default**, **Compact**, or **Detailed**. Compact keeps Nature, Will, Health, Resources, Circles, Conditions, and Custom Roll in reach across the main tabs. Switch story fields with **Nature**, **Belief**, **Goal**, **Instinct**, or **Creed**. The Nature stat gives Current, Maximum, and Tax.
+In Legacy Mixed use **Sheet layout → Follow world default**, **Compact**, **Super Compact**, or **Detailed**. Compact keeps Nature, Will, Health, Resources, Circles, Conditions, and Custom Roll in reach across the main tabs. Switch story fields with **Nature**, **Belief**, **Goal**, **Instinct**, or **Creed**. The Nature stat gives Current, Maximum, and Tax.
+
+**Super Compact** shows level and spent Fate/Persona above the character name, with the four Abilities below it and **Conditions** above **Circles**. **Background** holds Station/Rank, Homeland, and Age. **Overview** shows all five story fields above Wises, Traits, and Talents. If Adventurer’s Tome adds **Character Information**, click its arrow at the bottom of Overview to open it.
 
 GM can set **Legacy Mixed · Default player sheet** and temporarily enforce it with **Legacy Mixed · Apply default to all player sheets**. Individual layouts return when enforcement is disabled.
 
 ![Compact character sheet with the Pass Checks arrow beside Checks](assets/ui/manual/character-sheet.png)
+
+### Token mini sheet
+
+In Legacy Mixed, hold **Shift** and move the pointer over a token you can view. The mini sheet shows Belief, Goal, Instinct, Traits, Abilities, and trained Skills. When you control the character, you can move the pointer onto the mini sheet and click a Skill or Ability to open its usual roll dialog. Release **Shift** to close the mini sheet.
 
 ### Private Character Notes
 
@@ -138,9 +144,11 @@ In Legacy Mixed, level 1 usually grants +1D once per session, level 2 grants +1D
 
 ### Versus, Respond, and tiebreakers
 
-1. Set **Versus** and select an opponent, or use **Respond** on a challenge and choose the relevant Skill or Ability.
+1. In Legacy Mixed, choose **Versus** to send a challenge. Use **On this map** or search by name for an opponent. The target's owner or the GM chooses **Respond** in chat. At the top of the roll window, type the first letters of a Skill or Ability and select a result to reveal the roll options.
 2. Equal successes show **TIE**. With two identified participants in Legacy Mixed, confirm an eligible Ability on the tiebreaker card and click the named button for your character. The GM rolls for a GM-controlled opponent.
 3. Read the winner and margin. In a second tie between two PCs the GM decides. Against a GM opponent the GM side wins the second tie. An anonymous challenge uses manual tie handling.
+
+Use **Manual Versus** when you already know the opposition's result. Enter their **Opponent successes** and roll your own pool, including any **Extra Dice**. The chat card compares the results. Resolve a tie at the table.
 
 ### Untrained Skills, Learning, and advancement
 
@@ -206,6 +214,8 @@ As GM, use **Turn Manager → Start GM Turn** or **Start Players’ Turn**. In L
 
 To give another PC a Check, click the arrow beside **Checks**. Use **Search patrol-mates**, choose a character, set an amount where offered, and click **Pass Check**. In Legacy Mixed the recipient is usually a patrol-mate with no Checks. Check the new balances and chat card. If the recipient is missing, check Actor ownership, character assignment, and eligibility. Pass Checks also works in manual play and supported Mouse Guard profiles.
 
+In Legacy Mixed, the circle on the right of a player row in Foundry's player list shows the assigned character's current Checks, including zero. The count updates as Checks are earned, spent, or passed. The GM can also click **−** or **+** beside the circle to correct the total by one.
+
 ### Conditions and Recovery
 
 Use **Conditions** on the sheet, on a token, or from GM tools. Toggle a Condition and hover its map icon to read the effect and recovery instructions. Check the modifier breakdown on the next affected roll.
@@ -244,6 +254,8 @@ In Legacy Mixed, playing a Belief or Instinct or making progress on an unfinishe
 - To create a group, use **Quick NPC Library → Group Templates** and review its members before confirming.
 
 In Legacy Mixed use **Sheet type → NPC**, **Monster**, or **Animal**. **Quick Skills** shows trained Skills. Record tactics and motives in **NPC Notes**. Drop a supported Item from a compendium onto the sheet. A Skill drop lets you choose a rating and reuses an existing canonical 0D entry. Other Items can prompt for what to do with an existing name.
+
+To add a standard Skill from the sheet, open **Quick Skills → + Skill**, search by name, choose it in **Skill**, set **Rating**, and click **Save Skill**. If the NPC already has that Skill, its rating is updated. Use **Custom Skill…** to create your own.
 
 ### Create from an image or a compendium template
 
@@ -376,6 +388,8 @@ Open **Nature** for a direct test or choose **Tap Nature** in an eligible Skill 
 ### Use relationships when the party needs help
 
 If Borin needs help near Erebor, open **Character → Relationships** and read where to find Rúna and what ties them together. Describe what he asks her to do. A contact's occupation, location, and connection make the request easier to play.
+
+In Legacy Mixed, the GM can click **Edit** on a relationship card, including a card from recruitment. Correct the fields or choose another NPC under **Linked Actor**, then click **Save Changes**. Relationship status and history stay on that card.
 
 If the party needs a test to find her, use **Circles**. Where offered, use **Known Person** for an existing contact or **Find New Person** for someone new. Check Ob and the result. The GM decides what the contact can and will do.
 

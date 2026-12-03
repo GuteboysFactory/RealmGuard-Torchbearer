@@ -1,6 +1,8 @@
 import { legacyMixedPolishEnabled } from './legacy-mixed-scope.mjs';
 import { isLegacyMixedSkill } from './default-skills.mjs';
 import { placeGearInZone,placeGearInContainer } from './inventory.mjs';
+import { postWiseLearned } from './advancement.mjs';
+import { postTalentLearned } from './talents.mjs';
 const NS='realm-guard',bound=new WeakSet(),types=new Set(['role','trait','wise','gear','condition','talent','tokenOfPower']);
 const fold=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const esc=v=>foundry.utils.escapeHTML(String(v??''));
@@ -50,6 +52,10 @@ export async function importSheetItem(sheet,item,target=null){
   if(kind.type==='gear'&&(zone||container)){
     const result=zone?await placeGearInZone(sheet.actor,created.id,zone.dataset.rgInventoryZone):await placeGearInContainer(sheet.actor,created.id,container.dataset.rgInventoryContainer);
     if(!result?.ok){await sheet.actor.deleteEmbeddedDocuments('Item',[created.id]);ui.notifications.warn(result?.reason??'Item cannot be placed here.');return null;}
+  }
+  if (!duplicate && sheet.actor.type === 'character') {
+    if (created.type === 'wise') await postWiseLearned(sheet.actor, created);
+    if (created.type === 'talent') await postTalentLearned(sheet.actor, created);
   }
   await sheet.render({force:true});return created;
 }

@@ -72,7 +72,8 @@ export class PersonRecord {
     location = "",
     notes = "",
     actorUuid = "",
-    source = null
+    source = null,
+    editedFields = []
   } = {}) {
     this.id = clean(id);
     this.name = clean(name);
@@ -82,6 +83,7 @@ export class PersonRecord {
     this.notes = clean(notes);
     this.actorUuid = clean(actorUuid);
     this.source = source ? freeze(clone(source)) : null;
+    if (asArray(editedFields).length) this.editedFields = freeze([...editedFields]);
     Object.freeze(this);
   }
 }
@@ -440,6 +442,20 @@ function contactIdentityKey(value = {}) {
   ].map(entry => clean(entry).toLowerCase()).join("|");
 }
 
+const PERSON_FIELDS = ["name", "profession", "people", "location", "notes"];
+
+export function currentLegacyPerson(legacy, stored) {
+  if (!stored) return legacy;
+  const edited = new Set(stored.editedFields ?? []);
+  return new PersonRecord({
+    ...legacy,
+    ...Object.fromEntries(PERSON_FIELDS.filter(field => edited.has(field)).map(field => [field, stored[field]])),
+    notes: edited.has("notes") ? stored.notes : stored.notes || legacy.notes,
+    actorUuid: stored.actorUuid,
+    editedFields: stored.editedFields
+  });
+}
+
 export class SocialNetworkService {
   constructor({ repository = new SocialNetworkRepository() } = {}) {
     this.repository = repository;
@@ -679,28 +695,40 @@ export class SocialNetworkService {
 
   async updatePerson(actor, personId, data = {}) {
     const snapshot = this.snapshot(actor);
+    const legacy = this.repository.fallback(actor);
     const id = clean(personId);
-    const current = snapshot.people.find(entry => entry.id === id);
+    const storedById = new Map(snapshot.people.map(entry => [entry.id, entry]));
+    const people = new Map(storedById);
+    for (const entry of legacy.people) people.set(entry.id, currentLegacyPerson(entry, storedById.get(entry.id)));
+    const current = people.get(id);
     if (!current) throw new Error(`Unknown Social Network person: ${id || "(empty)"}`);
 
+    const edited = PERSON_FIELDS.filter(field => data[field] != null && clean(data[field]) !== current[field]);
     const next = new PersonRecord({
       ...current,
-      name: clean(data.name ?? current.name),
-      profession: clean(data.profession ?? current.profession),
-      people: clean(data.people ?? current.people),
-      location: clean(data.location ?? current.location),
-      notes: clean(data.notes ?? current.notes)
+      ...Object.fromEntries(edited.map(field => [field, clean(data[field])])),
+      actorUuid: data.actorUuid ?? current.actorUuid,
+      editedFields: [...new Set([...(current.editedFields ?? []), ...edited])]
     });
     if (!next.name) throw new Error("PersonRecord requires a name.");
+    const identity = contactIdentityKey(next);
+    const linkChanged = next.actorUuid !== current.actorUuid;
+    if (!edited.length && !linkChanged) return current;
+    if (identity !== contactIdentityKey(current) || (linkChanged && next.actorUuid)) {
+      const duplicate = [...people.values()].find(entry => entry.id !== id && contactIdentityKey(entry) === identity
+        && !(entry.actorUuid && next.actorUuid && entry.actorUuid !== next.actorUuid));
+      if (duplicate) throw new Error(`A matching Social Network person already exists: ${duplicate.name}`);
+    }
 
-    const duplicate = snapshot.people.find(entry =>
-      entry.id !== id && contactIdentityKey(entry) === contactIdentityKey(next)
-    );
-    if (duplicate) throw new Error(`A matching Social Network person already exists: ${duplicate.name}`);
-
+    const relationships = new Map(snapshot.relationships.map(entry => [entry.id, entry]));
+    for (const entry of legacy.relationships) {
+      if (entry.personId === id && !relationships.has(entry.id)) relationships.set(entry.id, entry);
+    }
+    storedById.set(id, next);
     await this.repository.write(actor, new SocialNetworkSnapshot({
       ...snapshot,
-      people: snapshot.people.map(entry => entry.id === id ? next : entry)
+      people: [...storedById.values()],
+      relationships: [...relationships.values()]
     }));
     return next;
   }

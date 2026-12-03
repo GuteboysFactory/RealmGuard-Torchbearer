@@ -40,18 +40,24 @@ export function legacyRollTargetControls(actor, versus = false, target = null) {
     <label>Test type<select name="rollMode">
       <option value="standard" ${versus ? '' : 'selected'}>Standard test</option>
       <option value="versus" ${versus ? 'selected' : ''}>Versus</option>
+      <option value="manual-versus">Manual Versus</option>
     </select></label>
     <div data-rg-versus-fields ${versus ? '' : 'hidden'}>
       <label>Search opponents<input type="search" data-rg-opponent-search placeholder="Search and choose an opponent…" autocomplete="off" value="${esc(row?.name)}"></label>
       <input type="hidden" name="opponentActorId" value="${esc(row?.actor.id)}">
       <input type="hidden" name="opponentTokenId" value="${esc(row?.tokenId)}">
-      <div data-rg-opponent-results role="listbox" aria-label="Opponents"></div>
+      <strong>On this map</strong>
+      <div data-rg-scene-opponents role="group" aria-label="On this map"></div>
+      <div data-rg-opponent-results role="group" aria-label="Search results"></div>
       <p data-rg-opponent-status role="status"></p>
     </div>
+    <label data-rg-manual-versus hidden>Opponent successes
+      <input type="number" name="opponentSuccesses" min="0" step="1" disabled>
+    </label>
   </fieldset>`;
 }
 
-export function bindLegacyRollTargets(dialog, actor, onOpponentChange) {
+export function bindLegacyRollTargets(dialog, actor, onOpponentChange, waiting = () => false) {
   const root = dialog.element;
   const picker = root?.querySelector('.rg-roll-target-picker');
   if (!picker) return;
@@ -60,52 +66,64 @@ export function bindLegacyRollTargets(dialog, actor, onOpponentChange) {
   const opponentTokenId = picker.querySelector('[name="opponentTokenId"]');
   const search = picker.querySelector('[data-rg-opponent-search]');
   const results = picker.querySelector('[data-rg-opponent-results]');
+  const sceneResults = picker.querySelector('[data-rg-scene-opponents]');
+  const manual = picker.querySelector('[data-rg-manual-versus]');
+  const successes = picker.querySelector('[name="opponentSuccesses"]');
   const field = root.querySelector('[name="obstacle"]');
   const obstacleField = field?.closest('.rg-roll-field-obstacle');
   const liveObstacle = field?.closest('[data-rg-obstacle-live-linked="true"]');
-  const submitLabel = root.querySelector('button[data-action="roll"] > span');
+  const submit = root.querySelector('button[data-action="roll"],button[data-dialog-action="roll"]');
+  const submitLabel = submit?.querySelector('span') ?? [...submit?.childNodes ?? []].find(node => node.nodeType === 3);
   const standardLabel = submitLabel?.textContent;
-  let chosenName = search.value;
-
   const refresh = () => {
     const isVersus = mode.value === 'versus';
-    const target = selectedOpponent(actor, { opponentActorId, opponentTokenId });
+    const isManual = mode.value === 'manual-versus';
+    const target = isVersus ? selectedOpponent(actor, { opponentActorId, opponentTokenId }) : null;
     picker.querySelector('[data-rg-versus-fields]').hidden = !isVersus;
-    onOpponentChange?.(isVersus ? target?.actor.id : undefined);
-    if (field) field.disabled = isVersus;
-    if (obstacleField) obstacleField.hidden = isVersus;
-    if (liveObstacle) liveObstacle.dataset.rgObstacleLiveLinked = String(!isVersus);
+    manual.hidden = !isManual;
+    successes.disabled = !isManual;
+    if (field) field.disabled = isVersus || isManual;
+    if (obstacleField) obstacleField.hidden = isVersus || isManual;
+    if (liveObstacle) liveObstacle.dataset.rgObstacleLiveLinked = String(!isVersus && !isManual);
+    const invalid = (isVersus && !target) || (isManual && !validSuccesses(successes.value));
+    if (submit) {
+      submit.dataset.rgRollSelectionMissing = String(invalid);
+      submit.disabled = invalid || waiting();
+    }
+    onOpponentChange?.(target?.actor.id);
     if (submitLabel) submitLabel.textContent = isVersus ? 'Roll & Send Challenge' : standardLabel;
     const summary = root.querySelector('.rg-roll-dialog-head > span');
-    if (summary) summary.textContent = isVersus ? `VERSUS · ${target?.name ?? 'Choose opponent'}` : 'Standard test';
+    if (summary) summary.textContent = isVersus ? `VERSUS · ${target?.name ?? 'Choose opponent'}` : isManual ? 'Manual Versus' : 'Standard test';
     const responder = target?.actor.type === 'character' ? `${target.name}'s owner or the GM` : 'The GM';
     picker.querySelector('[data-rg-opponent-status]').textContent = target
       ? `${responder} can choose Respond in chat.`
       : 'Choose a visible token or search for an opponent.';
   };
 
-  const list = () => {
-    const query = search.value.trim().toLowerCase();
-    const rows = rollOpponents(actor).filter(row => row.name.toLowerCase().includes(query)).slice(0, 30);
-    results.replaceChildren();
+  const paint = (container, rows, empty) => {
+    container.replaceChildren();
     for (const row of rows) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.role = 'option';
       button.textContent = row.name;
       button.onclick = () => {
         opponentActorId.value = row.actor.id;
         opponentTokenId.value = row.tokenId ?? '';
-        search.value = chosenName = row.name;
+        search.value = row.name;
         results.replaceChildren();
         refresh();
       };
-      results.append(button);
+      container.append(button);
     }
-    if (!rows.length) results.textContent = 'No matching opponents.';
+    if (!rows.length) container.textContent = empty;
+  };
+  const list = () => {
+    const query = search.value.trim().toLowerCase();
+    if (!query) return results.replaceChildren();
+    paint(results, rollOpponents(actor).filter(row => row.name.toLowerCase().includes(query)), 'No matching opponents.');
   };
   search.addEventListener('input', () => {
-    if (search.value !== chosenName) opponentActorId.value = opponentTokenId.value = '';
+    opponentActorId.value = opponentTokenId.value = '';
     list();
     refresh();
   });
@@ -131,12 +149,29 @@ export function bindLegacyRollTargets(dialog, actor, onOpponentChange) {
       if (rows.length) rows[(rows.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length]?.focus();
     }
   });
-  mode.addEventListener('change', refresh);
+  mode.addEventListener('change', () => {
+    if (mode.value === 'versus') paint(sceneResults, sceneRollOpponents(actor), 'No opponents on this map.');
+    refresh();
+  });
+  successes.addEventListener('input', refresh);
+  if (mode.value === 'versus') paint(sceneResults, sceneRollOpponents(actor), 'No opponents on this map.');
   refresh();
+}
+
+function validSuccesses(value) {
+  return /^\d+$/.test(value) && Number.isSafeInteger(Number(value));
 }
 
 export function resolveLegacyRollTarget(actor, elements) {
   if (!legacyMixedPolishEnabled()) return null;
+  if (elements.rollMode?.value === 'manual-versus') {
+    const successes = elements.opponentSuccesses?.value;
+    if (!validSuccesses(successes)) {
+      ui.notifications.warn('Enter the opponent’s number of successes.');
+      return null;
+    }
+    return { versus: true, manualVersus: true, obstacle: Number(successes) };
+  }
   if (elements.rollMode?.value !== 'versus') return {};
   const row = selectedOpponent(actor, elements);
   if (!row) {

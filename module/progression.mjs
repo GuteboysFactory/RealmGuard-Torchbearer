@@ -58,12 +58,20 @@ export function progressionView(actor) {
   };
 }
 
-async function announceLevelUp(actor, oldLevel, newLevel) {
-  if (!actor || newLevel <= oldLevel) return;
+async function postLevelUp(actor, oldLevel, newLevel) {
   const esc = foundry.utils.escapeHTML;
   const choices = Math.max(0, newLevel - oldLevel);
   const content = `<div class="realm-guard rg-level-up-chat rg-celebration-chat rg-level-celebration"><div class="rg-level-stars">★ ✦ ★</div><div class="rg-celebration-kicker">LEVEL UP!</div><h2>${esc(actor.name)} reaches Level ${newLevel}!</h2><div class="rg-level-jump"><span>LEVEL ${oldLevel}</span><i class="fa-solid fa-arrow-right"></i><strong>LEVEL ${newLevel}</strong></div><p><b>Congratulations, Ranger!</b> Your deeds, sacrifices and hard-earned experience have carried you to a new level.</p>${choices ? `<p class="rg-talent-unlock"><i class="fa-solid fa-sparkles"></i> <b>${choices} new Talent choice${choices === 1 ? "" : "s"}</b> unlocked.</p>` : ""}</div>`;
-  await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content });
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    content,
+    sound: "systems/realm-guard/assets/audio/floraphonic-tada-military-3-183975.mp3"
+  });
+}
+
+async function announceLevelUp(actor, oldLevel, newLevel) {
+  await postLevelUp(actor, oldLevel, newLevel);
+  const choices = newLevel - oldLevel;
   ui.notifications.info(`Realm Guard: ${actor.name} reached Level ${newLevel}!${choices ? ` ${choices} Talent choice${choices === 1 ? "" : "s"} unlocked.` : ""}`);
   if (choices) {
     setTimeout(() => {
@@ -113,12 +121,14 @@ export async function setProgressionTotals(actor, spentFate = 0, spentPersona = 
   }
   const fate = Math.max(0, Math.trunc(Number(spentFate ?? 0)));
   const persona = Math.max(0, Math.trunc(Number(spentPersona ?? 0)));
+  const oldLevel = progressionView(actor).level;
   const level = progressionLevelFor(fate, persona);
   await actor.update({
     "system.progression.spentFate": fate,
     "system.progression.spentPersona": persona,
     "system.progression.level": level
   }, { realmGuardProgressionAdmin: true });
+  if (level > oldLevel) await postLevelUp(actor, oldLevel, level);
   return { ok: true, level, fate, persona };
 }
 

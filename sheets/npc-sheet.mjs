@@ -2,11 +2,29 @@ import { RealmGuardActorSheet } from "./actor-sheet.mjs";
 import { installNpcObstacleTools } from '../module/legacy-npc-obstacle.mjs';
 import { legacyMixedPolishEnabled } from "../module/legacy-mixed-scope.mjs";
 import { makeSheetLayoutControl, npcSheetLayout } from "../module/legacy-sheet-layouts.mjs";
-import { isDefaultSkill, isAvailableSkill } from "../module/default-skills.mjs";
+import { activeDefaultSkills, isDefaultSkill, isAvailableSkill } from "../module/default-skills.mjs";
+import { learningForRating } from "../module/recruitment-catalog.mjs";
 import { openNpcTemplateLibrary } from "../module/npc-builder.mjs";
 import { reviewNpcStatsTemplate, statsTemplateTarget } from "../module/npc-stat-template.mjs";
 
 const rgNpcDropBoundRoots = new WeakSet();
+
+function npcSkill(actor, name) {
+  const legacy = legacyMixedPolishEnabled();
+  const key = value => {
+    const normalized = String(value).trim().toLowerCase();
+    return legacy && normalized === "manipulater" ? "manipulator" : normalized;
+  };
+  return actor.items.find(item => item.type === "role" && key(item.name) === key(name));
+}
+
+async function applyNpcSkill(actor, name, rating, source = null) {
+  const existing = npcSkill(actor, name);
+  if (existing) return existing.update({ "system.rating": rating });
+  const data = source ?? { type: "role", name, flags: { "realm-guard": { defaultSkill: true } } };
+  data.system = { learning: learningForRating(rating), ...data.system, rating };
+  return actor.createEmbeddedDocuments("Item", [data]);
+}
 
 async function chooseNpcSkillRating(item, existing = null) {
   const esc = foundry.utils.escapeHTML;
@@ -28,10 +46,12 @@ async function chooseNpcSkillRating(item, existing = null) {
 export class RealmGuardNpcSheet extends RealmGuardActorSheet {
   static DEFAULT_OPTIONS = {
     ...super.DEFAULT_OPTIONS,
+    form: { ...super.DEFAULT_OPTIONS.form, handler: RealmGuardNpcSheet._onSubmitNpc },
     classes: ["realm-guard", "actor-sheet", "npc-sheet"],
     position: { width: 920, height: 800 },
     actions: {
       ...super.DEFAULT_OPTIONS.actions,
+      createRole: RealmGuardNpcSheet._chooseNpcSkill,
       clearNpcSkill: RealmGuardNpcSheet._clearNpcSkill,
       applyStatsTemplate: RealmGuardNpcSheet._applyStatsTemplate,
       configureNpcAccess: RealmGuardNpcSheet._configureNpcAccess
@@ -41,6 +61,72 @@ export class RealmGuardNpcSheet extends RealmGuardActorSheet {
   static PARTS = {
     main: { template: "systems/realm-guard/templates/actor/npc.hbs" }
   };
+
+  static async _onSubmitNpc(event, form, formData) {
+    if (!this.isEditable) return;
+    const data = formData.object;
+    const field = event?.type === "change" ? event.target : form?.ownerDocument?.activeElement;
+    if (!field?.name || field.form !== form || !Object.hasOwn(data, field.name)) return;
+    const value = field.name === "name" ? String(data[field.name] ?? "").trim() : data[field.name];
+    if (field.name === "name" && !value) {
+      field.value = this.actor.name;
+      return;
+    }
+    // Foundry collects the whole form on change, including values from before a
+    // concurrent update. Submit only the field that the user changed.
+    if (value !== foundry.utils.getProperty(this.actor, field.name)) await this.actor.update({ [field.name]: value });
+  }
+
+  static async _chooseNpcSkill(event, target) {
+    if (!this.isEditable) return;
+    if (!legacyMixedPolishEnabled()) return RealmGuardActorSheet._createRole.call(this, event, target);
+    const names = activeDefaultSkills();
+    const esc = foundry.utils.escapeHTML;
+    const options = names.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+    const result = await foundry.applications.api.DialogV2.wait({
+      window: { title: "Realm Guard · Add NPC Skill", resizable: true }, modal: false, rejectClose: false,
+      content: `<div class="rg-npc-skill-picker">
+        <label>Search Skills<input type="search" name="skillSearch" placeholder="Type a Skill name…" autocomplete="off"></label>
+        <label>Skill<select name="skillName"><option value="">Choose a Skill…</option>${options}</select></label>
+        <label>Rating<input name="rating" type="number" min="1" max="6" step="1" value="2" required></label>
+      </div>`,
+      render: (_event, dialog) => {
+        const search = dialog.element.querySelector("[name=skillSearch]");
+        const select = dialog.element.querySelector("[name=skillName]");
+        const rating = dialog.element.querySelector("[name=rating]");
+        const save = dialog.element.querySelector('[data-action="save"],[data-dialog-action="save"]');
+        const all = [...select.options];
+        const refresh = () => {
+          save.disabled = !select.value;
+          rating.value = Math.max(1, Math.min(6, Number(npcSkill(this.actor, select.value)?.system?.rating || 2)));
+        };
+        search.addEventListener("input", () => {
+          const query = search.value.trim().toLowerCase();
+          select.replaceChildren(...all.filter(option => !option.value || option.value.toLowerCase().includes(query)));
+          select.value = "";
+          refresh();
+        });
+        select.addEventListener("change", refresh);
+        refresh();
+        search.focus();
+      },
+      buttons: [
+        { action: "save", label: "Save Skill", default: true, callback: (_event, button) => ({
+          name: button.form.elements.skillName.value,
+          rating: button.form.elements.rating.valueAsNumber
+        }) },
+        { action: "custom", label: "Custom Skill…", callback: () => "custom" },
+        { action: "cancel", label: "Cancel", callback: () => null }
+      ]
+    });
+    if (!result || !this.isEditable) return;
+    if (result === "custom") return RealmGuardActorSheet._createRole.call(this, event, target);
+    if (!activeDefaultSkills().includes(result.name) || !Number.isInteger(result.rating) || result.rating < 1 || result.rating > 6) {
+      return ui.notifications.warn("Choose a Skill and a whole rating from 1 to 6.");
+    }
+    await applyNpcSkill(this.actor, result.name, result.rating);
+    await this.render({ force: true });
+  }
 
   async _preparePartContext(partId, context, options) {
     const part = await super._preparePartContext(partId, context, options);
@@ -126,18 +212,9 @@ export class RealmGuardNpcSheet extends RealmGuardActorSheet {
         // therefore an ACTIVATE/SET-RATING action, not a destructive Replace action.
         // This also makes dropping a Skill from a compendium immediately useful.
         if (item.type === "role") {
-          const rating = await chooseNpcSkillRating(item, duplicate);
+          const rating = await chooseNpcSkillRating(item, npcSkill(this.actor, item.name));
           if (rating == null) return;
-
-          if (duplicate) {
-            const update = { "system.rating": rating };
-            if (isDefaultSkill(duplicate)) update["flags.realm-guard.defaultSkill"] = true;
-            await duplicate.update(update);
-          } else {
-            source.system = foundry.utils.deepClone(source.system ?? {});
-            source.system.rating = rating;
-            await this.actor.createEmbeddedDocuments("Item", [source]);
-          }
+          await applyNpcSkill(this.actor, item.name, rating, source);
 
           // No global success banner: the Skill becoming visible in Quick Skills is the
           // confirmation. Error/warning notifications remain available for failures.

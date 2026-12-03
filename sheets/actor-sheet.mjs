@@ -2,7 +2,6 @@ import { installLegacyItemDrops } from '../module/legacy-item-drop.mjs';
 import { privateCharacterNotesEnabled } from "../module/private-notes-qa.mjs";
 import { fitWindowToViewport } from "../module/window-position-service.mjs";
 import { createCustomTalent } from '../module/legacy-talent-library.mjs';
-import { challengeTestChoices } from '../module/legacy-chat-actions.mjs';
 import { enlistRollActors } from '../module/roll-undo.mjs';
 import { isAvailableSkill } from "../module/default-skills.mjs";
 import { legacyMixedPolishEnabled, scopeLegacyMixedClass, resourceStorageMaximum } from "../module/legacy-mixed-scope.mjs";
@@ -15,13 +14,14 @@ import { playerTurnStatus, openDonateDialog, confirmFinishPlayer, currentTurnPha
 import { buildInventoryView, placeGearInZone, placeGearInContainer, unassignGear, detachContainedGear } from "../module/inventory.mjs";
 import { legacyRollTargetControls, bindLegacyRollTargets, resolveLegacyRollTarget } from "../module/legacy-roll-targets.mjs";
 import { compactLegacyRollDialog } from "../module/legacy-roll-layout.mjs";
+import { bindRollSourcePicker, rollSourcePickerHtml } from "../module/roll-source-picker.mjs";
 import { createInventoryTestGear } from "../module/qa-tools.mjs";
 import { chooseRealmGuardArt } from "../module/theme-art.mjs";
 import { openRangerPortraitEditor, rangerPortraitState, setRangerOriginalPortrait } from "../module/portrait-editor.mjs";
 import { traitPositiveStatus } from "../module/traits.mjs";
 import { tokenPowerOptionViews, tokenPowerEffectSummary, tokenPowerLinkSummary, tokenPowerLevel, tokenPowerUsed } from "../module/tokens-of-power.mjs";
 import { progressionView, setProgressionTotals, spendTrackedResource } from "../module/progression.mjs";
-import { abilityLearning, adjustAbilityLearning, recordAbilityTest, recordHelperSkillTest, abilityLabel } from "../module/advancement.mjs";
+import { abilityLearning, adjustAbilityLearning, recordAbilityTest, recordHelperSkillTest, abilityLabel, ADVANCEMENT_SOUND, postRankIncrease } from "../module/advancement.mjs";
 import { baselineObstacle, obstacleMode, obstacleDifficultyText, beginObstacleReview, obstacleReviewValue, finishObstacleReview } from "../module/obstacles.mjs";
 import { diceFacesHtml } from "../module/dice-ui.mjs";
 import { createTeamworkSession, teamworkEntries, finishTeamworkSession, setTeamworkOpponent, teamworkWaiting } from "../module/teamwork.mjs";
@@ -29,7 +29,7 @@ import { chooseTalentForActor, talentEffectSummary, talentLinkSummary, talentOpt
 import { getActiveM10BFamilyRulePolicy, natureDescriptorText, natureProfileLabel } from "../module/m10b-family-rules.mjs";
 import { getActiveM10BConditionRecoveryPolicy, familyRecoveryState } from "../module/m10b-conditions-recovery.mjs";
 import { getActiveM10BSessionCirclesProgressionPolicy, familyCirclesContactPlan } from "../module/m10b-session-circles-progression.mjs";
-import { buildM8RelationshipSheetView, linkM8PersonActor, updateM8RelationshipStatus, createM8DynamicContact, createM8CirclesContact, requestM8EnmityDecision, updateM8Person, M8_RELATIONSHIP_STATUS_OPTIONS } from "../module/m8-social-network-service.mjs";
+import { buildM8RelationshipSheetView, linkM8PersonActor, relationshipActorCandidates, updateM8RelationshipStatus, createM8DynamicContact, createM8CirclesContact, requestM8EnmityDecision, updateM8Person, M8_RELATIONSHIP_STATUS_OPTIONS } from "../module/m8-social-network-service.mjs";
 import { openNpcTemplateLibrary } from "../module/npc-builder.mjs";
 const { ActorSheetV2 } = foundry.applications.sheets;
 const { HandlebarsApplicationMixin } = foundry.applications.api;
@@ -44,6 +44,7 @@ const RG_STATIONS = {
 
 const RG_NS = "realm-guard";
 const rgAutoLearningInFlight = new Set();
+const rgSkillAdvancementInFlight = new Set();
 
 
 async function ensureRangerArtDirectory(picker) {
@@ -435,7 +436,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     if (storedNatureMaximum < storedNatureCurrent) await actor.update({ "system.attributes.nature.maximum": storedNatureCurrent });
     // v1.0.5: resolve any READY Skill carried in from the manual-advance era before rendering.
     if (this.isEditable) {
-      for (const role of actor.roles) {
+      for (const role of isAutoLearningAuthority(actor) ? actor.roles : []) {
         const rating = Number(role.system.rating ?? 0);
         if (rating <= 0 || rating >= 6) continue;
         const req = skillAdvanceRequirements(rating);
@@ -544,6 +545,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       talents,
       progression,
       relationshipView,
+      canEditRelationships: legacyMixedPolishEnabled() && this.isEditable && game.user?.isGM,
       relationshipCards,
       portrait,
       inventory: buildInventoryView(actor),
@@ -579,8 +581,12 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       if (!result.name || !Number.isInteger(result.rating) || result.rating < 0 || result.rating > 12 || !["will", "health"].includes(result.ability)) return ui.notifications.warn("Enter a name, a whole rating from 0 to 12, and Will or Health.");
       data = { name: result.name, type, system: { rating: result.rating, beginnerAbility: result.ability } };
     }
+    if (type === "wise" && this.actor.type === "character") data.flags = { [RG_NS]: { pendingWiseLearning: true } };
     const created = await this.actor.createEmbeddedDocuments("Item", [data]);
     created?.[0]?.sheet?.render({ force: true });
+    if (type === "role" && this.actor.type === "character" && Number(created?.[0]?.system.rating) > 0) {
+      await postRankIncrease(this.actor, created[0], 0);
+    }
   }
   static _createRole(e,t){ return RealmGuardActorSheet._createItem.call(this,e,t,"role","New Role"); }
   static _createTrait(e,t){ return RealmGuardActorSheet._createItem.call(this,e,t,"trait","New Trait"); }
@@ -799,7 +805,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     const extraDice = Math.max(0, Number(rawExtraDice ?? 0)) + Number(talentUse?.diceBonus ?? 0);
     const personaCost = Number(persona || 0) + (tapNature ? 1 : 0);
     if (personaCost > Number(this.actor.system.resources.persona.value ?? 0)) return ui.notifications.warn(`Realm Guard: This roll requires ${personaCost} Persona.`);
-    const result = await this.actor.rollBeginnerLuck(role, { talentUse, abilityKey, modifier, extraDice, help, obstacle, persona, traitId, traitMode, wiseId, tokenPowerId, countLearning, tapNature, natureScope, challengeTarget });
+    const result = await this.actor.rollBeginnerLuck(role, { talentUse, abilityKey, modifier, extraDice, help, obstacle, versus: options.versus, manualVersus: options.manualVersus, persona, traitId, traitMode, wiseId, tokenPowerId, countLearning, tapNature, natureScope, challengeTarget });
     if (!result) return;
     await RealmGuardActorSheet._commitTalentAfterRoll.call(this, talentUse, `${role.name} · Beginner's Luck`);
     if (!challengeTarget) await RealmGuardActorSheet._commitSynergy.call(this, help, result, `${role.name} · Beginner's Luck`);
@@ -811,7 +817,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       if (attempts >= needed) learningUpdate["flags.realm-guard.autoLearnRequestedBy"] = game.user.id;
       await current.update(learningUpdate);
       if (attempts >= needed) await RealmGuardActorSheet._autoLearnSkill.call(this, current);
-      else await this.render({ force: true });
+      else if (this.rendered) await this.render();
     }
   }
 
@@ -841,9 +847,9 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       const refreshed = this.actor.items.get(roleId);
       if (!refreshed || Number(refreshed.system.rating ?? 0) !== 2) return false;
       const esc = foundry.utils.escapeHTML;
-      await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor: this.actor }), content: `<div class="realm-guard rg-advancement-chat rg-celebration-chat rg-skill-learned-chat"><div class="rg-celebration-kicker">✦ NEW SKILL LEARNED! ✦</div><h2>Congratulations, ${esc(this.actor.name)}!</h2><h3>${esc(refreshed.name)} is now Rating 2</h3><p>Practice, setbacks and persistence have paid off. <b>${esc(refreshed.name)}</b> is now a trained Skill.</p><p class="rg-celebration-foot">Normal advancement begins now: 2 Pass / 1 Fail.</p></div>` });
+      await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor: this.actor }), sound: ADVANCEMENT_SOUND, content: `<div class="realm-guard rg-advancement-chat rg-celebration-chat rg-skill-learned-chat"><div class="rg-celebration-kicker">✦ NEW SKILL LEARNED! ✦</div><h2>Congratulations, ${esc(this.actor.name)}!</h2><h3>${esc(refreshed.name)} is now Rating 2</h3><p>Practice, setbacks and persistence have paid off. <b>${esc(refreshed.name)}</b> is now a trained Skill.</p><p class="rg-celebration-foot">Normal advancement begins now: 2 Pass / 1 Fail.</p></div>` });
       ui.notifications.info(`Realm Guard: ${refreshed.name} learned automatically at Rating 2.`);
-      if (render) await this.render({ force: true });
+      if (render && this.rendered) await this.render();
       return true;
     } finally {
       rgAutoLearningInFlight.delete(lockKey);
@@ -884,7 +890,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     const extraDice = Math.max(0, Number(rawExtraDice ?? 0)) + Number(talentUse?.diceBonus ?? 0);
     const personaCost = Number(persona || 0) + (tapNature ? 1 : 0);
     if (personaCost && Number(this.actor.system.resources.persona.value ?? 0) < personaCost) return ui.notifications.warn(`Realm Guard: This roll requires ${personaCost} Persona.`);
-    const result = await this.actor.rollRole(role, { talentUse, modifier, extraDice, help, obstacle, persona, traitId, traitMode, wiseId, tokenPowerId, tapNature, natureScope, challengeTarget, countLearning });
+    const result = await this.actor.rollRole(role, { talentUse, modifier, extraDice, help, obstacle, versus: options.versus, manualVersus: options.manualVersus, persona, traitId, traitMode, wiseId, tokenPowerId, tapNature, natureScope, challengeTarget, countLearning });
     if (result) {
       await RealmGuardActorSheet._commitTalentAfterRoll.call(this, talentUse, role.name);
       if (!challengeTarget) await RealmGuardActorSheet._commitSynergy.call(this, help, result, `${role.name} Help`);
@@ -893,6 +899,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
         await RealmGuardActorSheet._recordLearning.call(this, role, Boolean(learningResult));
       }
     }
+    return result;
   }
 
   static async _rollAbility(event, target) {
@@ -924,7 +931,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     if (doubleTapNature && natureUse !== "within") return ui.notifications.warn("Realm Guard: Double-Tapping Nature is only available while acting within Nature.");
     const result = key === "nature" && natureVersus && natureTarget
       ? await this.actor.rollNatureVersus(natureTarget, { talentUse, modifier, extraDice, help, persona, traitId, traitMode, wiseId, tokenPowerId, natureUse, doubleTapNature })
-      : await this.actor.rollAbility(key, { talentUse, modifier, extraDice, help, obstacle, persona, traitId, traitMode, wiseId, tokenPowerId, tapNature, natureScope, natureUse, doubleTapNature, challengeTarget, countLearning });
+      : await this.actor.rollAbility(key, { talentUse, modifier, extraDice, help, obstacle, versus: options.versus, manualVersus: options.manualVersus, persona, traitId, traitMode, wiseId, tokenPowerId, tapNature, natureScope, natureUse, doubleTapNature, challengeTarget, countLearning });
     if (!result) return;
     await RealmGuardActorSheet._commitTalentAfterRoll.call(this, talentUse, ability.name);
     if (!challengeTarget) await RealmGuardActorSheet._commitSynergy.call(this, help, result, `${ability.name} Help`);
@@ -934,7 +941,8 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     if (key === "circles" && !challengeTarget) {
       await RealmGuardActorSheet._commitCirclesSocialContext.call(this, circlesContext, result);
     }
-    if (countLearning || key === "circles") await this.render({ force: true });
+    if (this.rendered && (countLearning || key === "circles")) await this.render();
+    return result;
   }
 
   static async _prepareCirclesSocialContext() {
@@ -1087,12 +1095,64 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     }
   }
 
-  static async _openRollDialog(role, { versus = false, obstacle = 1, modifier = 0, isSkill = true, tokenSourceIsSkill = null, beginnerLuck = false, beginnerAbility = "", abilityKey = "", natureTarget = null, fixedObstacle = false, npcObstacle = false, circlesContext = null, allowHelp = true, conflictContext = null, replyContext = null } = {}) {
+  static async _openRollDialog(role, options = {}) {
+    const response = options.response;
+    let prepared = response ? null : RealmGuardActorSheet._prepareRollDialog.call(this, role, options);
+    let selection;
+    const cancel = { action: "cancel", label: "Cancel", icon: "fa-solid fa-xmark", callback: () => ({ cancelled: true }) };
+    const submit = async (event, button) => {
+      if (!response) return prepared.submit(event, button);
+      if (!prepared || !selection?.actor.isOwner) return null;
+      const { actor, source } = selection;
+      if (!response.choicesFor(actor).some(choice => choice.id === source.id)) return null;
+      const result = await prepared.submit(event, button);
+      return result ? { actor, source, options: result } : null;
+    };
+    try {
+      const result = await foundry.applications.api.DialogV2.wait({
+        window: { title: response ? `Respond · ${options.replyContext.label}` : `Realm Guard · Roll ${role.name}`, resizable: true },
+        content: response
+          ? `<div class="rg-roll-dialog rg-roll-response">${rollSourcePickerHtml(response.actors)}<div class="rg-roll-response-options" hidden></div></div>`
+          : prepared.content,
+        modal: false, rejectClose: false,
+        ...(response || legacyMixedPolishEnabled() ? { position: { width: Math.min(640, (globalThis.innerWidth ?? 680)-32) } } : {}),
+        render: (_event, dialog) => {
+          if (!response) return prepared.render(dialog);
+          const root = dialog.element.querySelector(".rg-roll-response");
+          const details = root.querySelector(".rg-roll-response-options");
+          const rollButton = dialog.element.querySelector('[data-action="roll"],[data-dialog-action="roll"]');
+          bindRollSourcePicker(root.querySelector(".rg-roll-source-picker"), response.actors, response.choicesFor, rollButton, chosen => {
+            prepared?.cleanup();
+            prepared = null;
+            selection = chosen;
+            rollButton.dataset.rgRollSelectionMissing = String(!chosen);
+            details.hidden = !chosen;
+            if (!chosen) return details.replaceChildren();
+            const { actor, source } = chosen;
+            prepared = RealmGuardActorSheet._prepareRollDialog.call({ actor }, source, { ...options, ...response.optionsFor(source) });
+            details.innerHTML = prepared.content;
+            prepared.render(dialog);
+            const bounds = dialog.element.getBoundingClientRect();
+            if (bounds.bottom > globalThis.innerHeight) {
+              dialog.setPosition({ top: Math.max(0, globalThis.innerHeight - bounds.height - 8) });
+            }
+          });
+        },
+        buttons: [{ action: "roll", label: prepared?.rollLabel ?? "Roll", icon: "fa-solid fa-dice", default: true, callback: submit }, cancel]
+      });
+      if (!result || result.cancelled === true || result === "cancel") return null;
+      return result;
+    } finally {
+      prepared?.cleanup();
+    }
+  }
+
+  static _prepareRollDialog(role, { versus = false, obstacle = 1, modifier = 0, isSkill = true, tokenSourceIsSkill = null, beginnerLuck = false, beginnerAbility = "", abilityKey = "", natureTarget = null, fixedObstacle = false, npcObstacle = false, circlesContext = null, allowHelp = true, conflictContext = null, replyContext = null } = {}) {
     const personaValue = Number(this.actor.system.resources.persona.value ?? 0);
     const target = game.user.targets.size === 1 ? [...game.user.targets][0] : null;
     const opponent = target?.actor ?? null;
     const oppositionOptions = versus && opponent ? RealmGuardActorSheet._availableVersusOpposition(role.name, opponent) : [];
-    const targetText = npcObstacle ? "Sets the players’ Ob" : versus
+    const targetText = npcObstacle ? "Sets the players’ Ob" : replyContext ? `Reply · ${foundry.utils.escapeHTML(replyContext.label)}` : versus
       ? (opponent ? `Target: ${foundry.utils.escapeHTML(opponent.name)}` : "No single target selected — manual Obstacle will be used.")
       : "Standard test";
     const versusAbility = abilityKey && (!circlesContext || circlesContext.mode === "standard");
@@ -1134,13 +1194,15 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     const isNatureRoll = String(abilityKey) === "nature";
     const canDoubleTapNature = family.nature.doubleTapNature && conflictContext?.allowTapNature !== false;
     const natureExcluded = new Set(family.nature.tapExcludedAbilities.map(value => String(value).toLowerCase()));
-    const canTapNature = family.nature.tapNature && conflictContext?.allowTapNature !== false && !isNatureRoll && !natureExcluded.has(String(abilityKey).toLowerCase()) && natureCurrent > 0;
+    const showTapNature = family.nature.tapNature;
+    const tapUnavailable = conflictContext?.allowTapNature === false || natureExcluded.has(String(abilityKey).toLowerCase())
+      ? "Tap Nature is unavailable for this test." : !natureCurrent ? "No current Nature." : "";
     const natureDescriptors = natureDescriptorText(family, this.actor);
     const natureLabel = natureProfileLabel(family);
     const noPersona = personaValue < 1 ? ` <b class="rg-disabled-reason">Unavailable — requires 1 Persona.</b>` : "";
     const natureBlock = isNatureRoll
-      ? `<fieldset class="rg-nature-roll"><legend>${foundry.utils.escapeHTML(natureLabel)} · ${natureCurrent}/${natureMaximum} <span class="rg-help-tip" title="Nature is special: acting against its descriptors can Tax it. Advancement uses Maximum Nature.">?</span></legend><p><b>Descriptors:</b> ${foundry.utils.escapeHTML(natureDescriptors || "Profile-defined")}</p><label>Test is <select name="natureUse"><option value="within">Within Nature descriptors</option><option value="against">Against Nature descriptors</option></select></label>${natureTarget && !legacyTargets ? `<label><input type="checkbox" name="natureVersus"> Versus target: ${foundry.utils.escapeHTML(natureTarget.name)} · Nature</label>` : ""}${canDoubleTapNature ? `<label><input type="checkbox" name="doubleTapNature" ${personaValue < 1 ? "disabled" : ""}> Double-Tap Nature (+${natureCurrent}D, costs 1 Persona)${noPersona}</label>` : ""}<small>${family.nature.doubleTapNature ? "Double-Tap is within Nature only. " : ""}Against Nature failures tax by Margin of Failure.</small></fieldset>`
-      : (canTapNature ? `<fieldset class="rg-nature-roll"><legend>Tap Nature · ${natureCurrent}/${natureMaximum} <span class="rg-help-tip" title="Spend 1 Persona to add current Nature to this test. Acting against Nature can Tax it.">?</span></legend><p><b>Descriptors:</b> ${foundry.utils.escapeHTML(natureDescriptors || "Profile-defined")}</p><label><input type="checkbox" name="tapNature" ${personaValue < 1 ? "disabled" : ""}> Tap Nature (+${natureCurrent}D, costs 1 Persona)${noPersona}</label><label>Test is <select name="natureScope"><option value="within">Within Nature descriptors</option><option value="against">Against Nature descriptors</option></select></label><small>${beginnerLuck ? `Beginner's Luck: Tap Nature dice are added after halving. ` : ""}Within + PASS: no tax. Against + PASS: tax 1. Failed tapped test: tax by Margin of Failure. Not available for ${family.nature.tapExcludedAbilities.join("/") || "profile-excluded abilities"}.</small></fieldset>` : "");
+      ? `<fieldset class="rg-nature-roll"><legend>${foundry.utils.escapeHTML(natureLabel)} · ${natureCurrent}/${natureMaximum} <span class="rg-help-tip" title="Nature is special: acting against its descriptors can Tax it. Advancement uses Maximum Nature.">?</span></legend><p><b>Descriptors:</b> ${foundry.utils.escapeHTML(natureDescriptors || "Profile-defined")}</p><label>Test is <select name="natureUse"><option value="within">Within Nature descriptors</option><option value="against">Against Nature descriptors</option></select></label>${natureTarget && !legacyTargets ? `<label><input type="checkbox" name="natureVersus"> Versus target: ${foundry.utils.escapeHTML(natureTarget.name)} · Nature</label>` : ""}${canDoubleTapNature ? `<label><input type="checkbox" name="doubleTapNature" ${personaValue < 1 || !natureCurrent ? "disabled" : ""}> Double-Tap Nature (+${natureCurrent}D, costs 1 Persona)${noPersona}</label>` : ""}<small>${family.nature.doubleTapNature ? "Double-Tap is within Nature only. " : ""}Against Nature failures tax by Margin of Failure.</small></fieldset>`
+      : (showTapNature ? `<fieldset class="rg-nature-roll"><legend>Tap Nature · ${natureCurrent}/${natureMaximum} <span class="rg-help-tip" title="Spend 1 Persona to add current Nature to this test. Acting against Nature can Tax it.">?</span></legend><p><b>Descriptors:</b> ${foundry.utils.escapeHTML(natureDescriptors || "Profile-defined")}</p><label><input type="checkbox" name="tapNature" ${personaValue < 1 || tapUnavailable ? "disabled" : ""}> Tap Nature (+${natureCurrent}D, costs 1 Persona)${tapUnavailable ? ` <b class="rg-disabled-reason">${tapUnavailable}</b>` : noPersona}</label><label>Test is <select name="natureScope" ${tapUnavailable || personaValue < 1 ? "disabled" : ""}><option value="within">Within Nature descriptors</option><option value="against">Against Nature descriptors</option></select></label><small>${beginnerLuck ? `Beginner's Luck: Tap Nature dice are added after halving. ` : ""}Within + PASS: no tax. Against + PASS: tax 1. Failed tapped test: tax by Margin of Failure. Not available for ${family.nature.tapExcludedAbilities.join("/") || "profile-excluded abilities"}.</small></fieldset>` : "");
     const tokenRollIsSkill = tokenSourceIsSkill === null || tokenSourceIsSkill === undefined ? isSkill : Boolean(tokenSourceIsSkill);
     const tokenOptions = tokenPowerOptionViews(this.actor, role.name, { isSkill: tokenRollIsSkill });
     const tokenPowerBlock = tokenOptions.length ? `<fieldset class="rg-token-roll-choice"><legend><i class="fa-solid fa-gem"></i> Token of Power</legend><label>Invoke Token <select name="tokenPowerId"><option value="">None</option>${tokenOptions.map(t => `<option value="${t.id}" ${t.disabled ? "disabled" : ""}>${foundry.utils.escapeHTML(t.label)}</option>`).join("")}</select></label><small>Skill-linked Tokens are filtered to this roll. Specific-use Tokens are marked TABLE CHECK.</small></fieldset>` : "";
@@ -1198,10 +1260,8 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       const spent = legacyMixedPolishEnabled() && status.limit > 0 && !status.available;
       return `<option value="${trait.id}"${spent ? " disabled" : ""}>${foundry.utils.escapeHTML(trait.name)} (L${level} · ${state})</option>`;
     }).join("");
-    const replySelectors=replyContext&&legacyMixedPolishEnabled()?`<fieldset class="rg-reply-selectors"><legend>${npcObstacle ? "NPC Obstacle" : `Reply · ${foundry.utils.escapeHTML(replyContext.label)} · Ob ${initialObstacle}`}</legend><label>Character<select name="replyActorId">${replyContext.actorIds.map(id=>id===this.actor.id ? this.actor : game.actors.get(id)).filter(a=>a?.isOwner).map(a=>`<option value="${a.id}" ${a.id===this.actor.id?'selected':''}>${foundry.utils.escapeHTML(a.name)}</option>`).join('')}</select></label><label>Skill or Ability<select name="replySkillId">${challengeTestChoices(this.actor).map(i=>`<option value="${i.id}" ${i.id===role.id?'selected':''}>${foundry.utils.escapeHTML(i.name)} · ${Number(i.system.rating)>0||i.type==='ability'?`${Number(i.system.rating)}D`:"Beginner's Luck"}</option>`).join('')}</select></label></fieldset>`:'';
     const content = `<div class="rg-roll-dialog${conflictContext ? " rg-conflict-standard-roll" : ""}"${requestAttr}${liveAttr} data-rg-teamwork-session="${teamworkSessionId}">
         <div class="rg-roll-dialog-head"><strong>${foundry.utils.escapeHTML(role.name)}</strong><span>${beginnerLuck ? `BEGINNER'S LUCK · ${String(beginnerAbility).toUpperCase()}` : (versus ? "VERSUS" : "TEST")} · ${targetText}</span></div>
-        ${replySelectors}
         ${conflictContext ? `<details class="rg-conflict-roll-context"><summary>${foundry.utils.escapeHTML(conflictContext.title)} · context</summary><p>${foundry.utils.escapeHTML(conflictContext.notes || "Conflict modifiers are already included. Learning is recorded when the action resolves.")}</p></details>` : ""}
         ${conflictContext?.requirement ? `<label class="rg-conflict-requirement"><input type="checkbox" name="weaponRequirementMet" checked> Requirement met: ${foundry.utils.escapeHTML(conflictContext.requirement)}</label>` : ""}
         ${conflictContext?.swordChoice ? `<label><input type="checkbox" name="lockSword"> Declare Sword +1D for ${foundry.utils.escapeHTML(conflictContext.actionLabel)} this conflict</label>` : ""}
@@ -1211,7 +1271,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
           <div class="rg-roll-field rg-roll-field-modifier"><div class="rg-roll-field-head"><span>Modifier (automatic) <span class="rg-help-tip" title="Read-only. Automatic dice changes from active Conditions and other system effects. Custom Conditions are included when configured for this roll.">?</span></span><input type="number" name="automaticModifier" value="${automaticModifier}" readonly></div><small class="rg-auto-modifier-breakdown">${modifierBreakdown}</small><input type="hidden" name="modifier" value="${Number(modifier) || 0}"></div>
           <div class="rg-roll-field rg-roll-field-extra"><div class="rg-roll-field-head"><span>Extra Dice <span class="rg-help-tip" title="Manual or situational bonus dice. Use this only when a GM ruling, gear effect or special circumstance grants extra dice. Conditions belong under Modifier; accepted Help is tracked in Teamwork.">?</span></span><input type="number" name="extraDice" min="0" value="0" ></div><small>Manual / situational bonus dice only.</small></div>
         </div></div>
-        ${circlesBlock}${teamworkBlock}${natureBlock}
+        ${circlesBlock}${legacyMixedPolishEnabled() ? natureBlock + teamworkBlock : teamworkBlock + natureBlock}
         <div class="rg-condition-roll-preview"><span>ACTIVE CONDITIONS${conditionData.dice ? ` · ${conditionData.dice > 0 ? "+" : ""}${conditionData.dice}D` : ""}</span><div>${conditionPreview}</div>${hardConditionNotes.length ? `<small>${hardConditionNotes.map(foundry.utils.escapeHTML).join(" · ")}</small>` : ""}</div>
         ${canCountLearning ? `<fieldset class="rg-learning-choice"><legend>Learning & Advancement <span class="rg-help-tip" title="Pass and Fail results are tracked automatically. When both requirements are met, the Skill or Ability advances immediately.">?</span></legend><label><input type="checkbox" name="countLearning" ${this.actor.type === "npc" ? "" : "checked"}> Count this test for Learning</label><small>${beginnerLuck ? "This marks one Beginner's Luck attempt only. It does not advance the Will/Health base Ability." : "Turn this off only when this test should not earn an advancement mark."}</small></fieldset>` : ""}
         <fieldset><legend>Spend before roll</legend><label>Persona dice <select name="persona" ${personaValue < 1 ? "disabled" : ""}>${[0,1,2,3].filter(n => n <= Math.max(0, personaValue)).map(n => `<option value="${n}">${n} Persona · +${n}D</option>`).join("") || `<option value="0">0 Persona · +0D</option>`}</select> <small>(${personaValue} available; max +3D)${personaValue < 1 ? ` <b class="rg-disabled-reason">No Persona available.</b>` : ""}</small></label></fieldset>
@@ -1219,12 +1279,10 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
         <fieldset><legend>Traits & Wises</legend><label>Trait <select name="traitId"><option value="">None</option>${traitOptionsHtml}</select></label><label>Trait use <select name="traitMode"><option value="help">Help yourself (rule-based Trait benefit)</option><option value="against">Against yourself (-1D; earns 1 Check in GM Turn)</option>${((versus && opponent) || (isNatureRoll && natureTarget)) ? `<option value="hurt">Against yourself in Versus (opponent +2D; earns 2 Checks in GM Turn)</option>` : ""}</select></label><small>${legacyMixedPolishEnabled() ? "<b>Beneficial Traits:</b> Level 1 = +1D once per session; Level 2 = +1D on each relevant test; Level 3 = +1s on relevant passed/tied tests. Trait Against is separate." : family.mg1eTraits ? "<b>Beneficial Traits:</b> Level 1 = +1D once/session; Level 2 = +1D on every applicable test; Level 3 = reroll all failed dice once/session. Fate/Open 6s is resolved after the Level 3 reroll. Trait Against is separate." : "<b>Beneficial Traits:</b> Level 1 = +1D once/session; Level 2 = +1D twice/session; Level 3 = +1s on relevant passed/tied tests. Used Level 1/2 benefits are enforced automatically and reset when End Session is finalized. Trait Against is separate. Helper Traits are not Teamwork."}</small><label>${legacyMixedPolishEnabled() ? "Wise (+1D before rolling)" : family.mg2eWises ? "Wise (choose effect after roll)" : family.ratedWises ? "I Am Wise" : "Wise"} <select name="wiseId"><option value="">None</option>${this.actor.wises.filter(w => !family.ratedWises || (Number(w.system?.rating ?? 0) > 0 && w.id !== role.id)).map(w => `<option value="${w.id}">${foundry.utils.escapeHTML(w.name)}${family.ratedWises ? ` (${Number(w.system?.rating ?? 0)} · +1D)` : family.mg2eWises ? " (Fate / Persona effect)" : legacyMixedPolishEnabled() ? " (+1D)" : " (reroll failed dice)"}</option>`).join("")}</select></label>${legacyMixedPolishEnabled() ? "<small>Use one relevant Wise per test. With no Wise dice, you may pay 1 Persona after rolling to reroll failures.</small>" : ""}${family.ratedWises && this.actor.wises.some(w => Number(w.system?.rating ?? 0) <= 0) ? `<small class="rg-wise-unrated-note"><b>Preserved unrated Wises are not listed here.</b> Assign an explicit rating only when your table has established one; Realm Guard will never guess or auto-convert it.</small>` : ""}</fieldset>
       </div>`;
 
-    const DialogV2 = foundry.applications.api.DialogV2;
-    let replySelection=null;
-    const result = await DialogV2.wait({
-      window: { title: `Realm Guard · Roll ${role.name}`, resizable: true }, content, modal: false, rejectClose: false,
-      ...(legacyMixedPolishEnabled() ? { position: { width: Math.min(640, (globalThis.innerWidth ?? 680)-32) } } : {}),
-      render: (_event, dialog) => { if (legacyTargets) bindLegacyRollTargets(dialog, this.actor, id => setTeamworkOpponent(teamworkSessionId, id)); compactLegacyRollDialog(dialog);
+    return {
+      content,
+      rollLabel: review ? "Roll when Ob is approved" : "Roll",
+      render: dialog => { if (legacyTargets) bindLegacyRollTargets(dialog, this.actor, id => setTeamworkOpponent(teamworkSessionId, id), () => teamworkWaiting(teamworkSessionId)); compactLegacyRollDialog(dialog);
         if (legacyMixedPolishEnabled()) {
           const traitSelect = dialog.element?.querySelector('[name="traitId"]');
           const traitMode = dialog.element?.querySelector('[name="traitMode"]');
@@ -1245,36 +1303,34 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
             syncTraitOptions();
           }
         }
-        const picker=dialog.element?.querySelector('.rg-reply-selectors');if(picker&&!picker.dataset.bound){picker.dataset.bound='true';picker.addEventListener('change',()=>{const actorId=picker.querySelector('[name="replyActorId"]').value;const actor=actorId===this.actor.id?this.actor:game.actors.get(actorId);const skillId=actorId===this.actor.id?picker.querySelector('[name="replySkillId"]').value:actor && challengeTestChoices(actor)[0]?.id;if(actorId===this.actor.id&&skillId===role.id)return;replySelection={actorId,skillId};void dialog.close();});}
       },
-      buttons: [{ action: "roll", label: review ? "Roll when Ob is approved" : "Roll", icon: "fa-solid fa-dice", default: true, callback: async (_event, button) => {
+      submit: async (_event, button) => {
         const form = button.form; if (!form) return null;
         const elements = form.elements;
         const targetSelection = legacyTargets ? resolveLegacyRollTarget(this.actor, elements) : {};
         if (legacyTargets && !targetSelection) return null;
         if (teamworkWaiting(teamworkSessionId)) return null;
-        if (review && !targetSelection.challengeTarget) await review.promise;
+        if (review && !targetSelection.challengeTarget && !targetSelection.manualVersus) await review.promise;
         const acceptedHelp = allowHelp && teamworkSessionId ? teamworkEntries(teamworkSessionId) : [];
         const help = Number.isFinite(conflictContext?.maxHelpers) ? acceptedHelp.slice(0, conflictContext.maxHelpers) : acceptedHelp;
         enlistRollActors(this.actor, help.map(entry=>entry.actorId));
         return {
           ...targetSelection,
-          obstacle: targetSelection.challengeTarget ? 0 : review ? obstacleReviewValue(review.requestId, initialObstacle) : Math.max(0, Number(elements.obstacle?.value ?? initialObstacle)),
+          obstacle: targetSelection.challengeTarget ? 0 : targetSelection.obstacle ?? (review ? obstacleReviewValue(review.requestId, initialObstacle) : Math.max(0, Number(elements.obstacle?.value ?? initialObstacle))),
           modifier: Number(elements.modifier?.value ?? 0), extraDice: Math.max(0, Number(elements.extraDice?.value ?? 0)), help: targetSelection.challengeTarget ? help.filter(entry => entry.actorId !== targetSelection.challengeTarget.id) : help,
           persona: Math.max(0, Math.min(3, Number(elements.persona?.value ?? 0))), countLearning: canCountLearning ? Boolean(elements.countLearning?.checked) : false,
           lockSword: Boolean(elements.lockSword?.checked), weaponRequirementMet: !elements.weaponRequirementMet || Boolean(elements.weaponRequirementMet.checked),
           traitId: elements.traitId?.value || null, traitMode: elements.traitMode?.value || "help", wiseId: elements.wiseId?.value || null,
           tokenPowerId: elements.tokenPowerId?.value || null, talentId: elements.talentId?.value || null, oppositionId: elements.oppositionId?.value ?? null,
-          tapNature: Boolean(elements.tapNature?.checked), natureScope: elements.natureScope?.value || "within", natureUse: elements.natureUse?.value || "within",
-          doubleTapNature: Boolean(elements.doubleTapNature?.checked), natureVersus: Boolean(elements.natureVersus?.checked)
+          tapNature: Boolean(elements.tapNature?.checked && !elements.tapNature.disabled), natureScope: elements.natureScope?.value || "within", natureUse: elements.natureUse?.value || "within",
+          doubleTapNature: Boolean(elements.doubleTapNature?.checked && !elements.doubleTapNature.disabled), natureVersus: Boolean(elements.natureVersus?.checked)
         };
-      }}, { action: "cancel", label: "Cancel", icon: "fa-solid fa-xmark", callback: () => ({ cancelled: true }) }]
-    });
-    if (teamworkSessionId) finishTeamworkSession(teamworkSessionId);
-    if (review) finishObstacleReview(review.requestId);
-    if(replySelection)return {replySelection};
-    if (!result || result.cancelled === true || result === "cancel") return null;
-    return result;
+      },
+      cleanup: () => {
+        if (teamworkSessionId) finishTeamworkSession(teamworkSessionId);
+        if (review) finishObstacleReview(review.requestId);
+      }
+    };
   }
 
   static async _customRoll() {
@@ -1321,31 +1377,37 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     await role.update({ "system.versus": !role.system.versus });
   }
 
-  static async _autoAdvanceRole(role) {
+  static async _autoAdvanceRole(role, projected = {}) {
     const currentRole = this.actor.items.get(role?.id ?? role);
     if (!currentRole) return false;
+    const lock = `${this.actor.uuid ?? this.actor.id}:${currentRole.id}`;
+    if (rgSkillAdvancementInFlight.has(lock)) return false;
     const rating = Number(currentRole.system.rating ?? 0);
     if (rating <= 0 || rating >= 6) return false;
-    const learning = currentRole.system.learning ?? {};
+    const learning = { ...currentRole.system.learning, ...projected };
     const requirements = skillAdvanceRequirements(rating);
     const ready = Number(learning.passed ?? 0) >= requirements.passNeeded && Number(learning.failed ?? 0) >= requirements.failNeeded;
     if (!ready) return false;
-    const nextRating = rating + 1;
-    const nextRequirements = skillAdvanceRequirements(nextRating);
-    await currentRole.update({
-      "system.rating": nextRating,
-      "system.learning.passed": 0,
-      "system.learning.failed": 0,
-      "system.learning.passNeeded": nextRequirements.passNeeded,
-      "system.learning.failNeeded": nextRequirements.failNeeded
-    });
-    const esc = foundry.utils.escapeHTML;
-    await ChatMessage.create({
-      speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-      content: `<div class="realm-guard rg-advancement-chat rg-celebration-chat"><div class="rg-celebration-kicker">✦ SKILL ADVANCEMENT ✦</div><h2>Congratulations, ${esc(this.actor.name)}!</h2><h3>${esc(currentRole.name)} ${rating} → ${nextRating}</h3><p>Your Ranger's experience has paid off. <b>${esc(currentRole.name)}</b> advances automatically to Rating <b>${nextRating}</b>.</p><p class="rg-celebration-foot">A new advancement track begins now: ${nextRequirements.passNeeded} Pass / ${nextRequirements.failNeeded} Fail.</p></div>`
-    });
-    ui.notifications.info(`Realm Guard: ${currentRole.name} automatically advanced to ${nextRating}.`);
-    return true;
+    rgSkillAdvancementInFlight.add(lock);
+    try {
+      const nextRating = rating + 1;
+      const nextRequirements = skillAdvanceRequirements(nextRating);
+      await currentRole.update({
+        "system.rating": nextRating,
+        "system.learning.passed": 0,
+        "system.learning.failed": 0,
+        "system.learning.passNeeded": nextRequirements.passNeeded,
+        "system.learning.failNeeded": nextRequirements.failNeeded
+      });
+      const esc = foundry.utils.escapeHTML;
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+        ...(currentRole.type === "role" ? { sound: ADVANCEMENT_SOUND } : {}),
+        content: `<div class="realm-guard rg-advancement-chat rg-celebration-chat"><div class="rg-celebration-kicker">✦ SKILL ADVANCEMENT ✦</div><h2>Congratulations, ${esc(this.actor.name)}!</h2><h3>${esc(currentRole.name)} ${rating} → ${nextRating}</h3><p>Your Ranger's experience has paid off. <b>${esc(currentRole.name)}</b> advances automatically to Rating <b>${nextRating}</b>.</p><p class="rg-celebration-foot">A new advancement track begins now: ${nextRequirements.passNeeded} Pass / ${nextRequirements.failNeeded} Fail.</p></div>`
+      });
+      ui.notifications.info(`Realm Guard: ${currentRole.name} automatically advanced to ${nextRating}.`);
+      return true;
+    } finally { rgSkillAdvancementInFlight.delete(lock); }
   }
 
   static async _recordLearning(role, passed) {
@@ -1356,16 +1418,23 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     await RealmGuardActorSheet._autoAdvanceRole.call(this, currentRole);
     currentRole = this.actor.items.get(role.id);
     const rating = Number(currentRole?.system.rating ?? 0);
-    if (!currentRole || rating <= 0 || rating >= 6) { await this.render({ force: true }); return; }
+    if (!currentRole || rating <= 0 || rating >= 6) return;
     const field = passed ? "passed" : "failed";
     const requirements = skillAdvanceRequirements(rating);
     const limit = passed ? requirements.passNeeded : requirements.failNeeded;
     const current = Number(currentRole.system.learning?.[field] ?? 0);
-    if (current >= limit) { await this.render({ force: true }); return; }
+    if (current >= limit) {
+      if (this.rendered) await this.render();
+      return;
+    }
     const next = Math.min(limit, current + 1);
-    await this.actor.updateEmbeddedDocuments("Item", [{ _id: currentRole.id, [`system.learning.${field}`]: next }]);
-    const advanced = await RealmGuardActorSheet._autoAdvanceRole.call(this, currentRole);
-    await this.render({ force: true });
+    // Apply the rating and reset together on the final mark. Other clients never
+    // see a newly-ready track and attempt to advance it while rendering a sheet.
+    const advanced = await RealmGuardActorSheet._autoAdvanceRole.call(this, currentRole, { [field]: next });
+    if (!advanced && Number(currentRole.system.rating) === rating) {
+      await this.actor.updateEmbeddedDocuments("Item", [{ _id: currentRole.id, [`system.learning.${field}`]: next }]);
+    }
+    if (this.rendered) await this.render();
     return advanced;
   }
 
@@ -1378,8 +1447,9 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     const item = this.actor.items.get(id);
     if (!item) return;
     const current = Number(item.system.learning?.[field] ?? 0);
-    await item.update({ [`system.learning.${field}`]: Math.max(0, current + delta) });
-    if (delta > 0) await RealmGuardActorSheet._autoAdvanceRole.call(this, item);
+    const value = Math.max(0, current + delta);
+    const advanced = delta > 0 && await RealmGuardActorSheet._autoAdvanceRole.call(this, item, { [field]: value });
+    if (!advanced) await item.update({ [`system.learning.${field}`]: value });
     await this.render({ force: true });
   }
 
@@ -1594,7 +1664,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
   }
 
   static async _editDynamicContact(event, target) {
-    if (!game.user?.isGM) return ui.notifications.warn("Realm Guard: Dynamic Contact editing is GM-only during M8 migration.");
+    if (!this.isEditable || !game.user?.isGM) return;
     const card = target.closest("[data-rg-person-id]");
     const personId = String(card?.dataset.rgPersonId ?? "");
     if (!personId) return ui.notifications.warn("Realm Guard: Could not resolve the Contact.");
@@ -1604,27 +1674,40 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     if (!person) return ui.notifications.warn("Realm Guard: Contact person is unavailable.");
 
     const esc = foundry.utils.escapeHTML;
+    const candidates = relationshipActorCandidates(this.actor);
+    const linkedUuid = person.actorUuid || "";
+    const nameCounts = new Map();
+    for (const candidate of candidates) nameCounts.set(candidate.name, (nameCounts.get(candidate.name) ?? 0) + 1);
+    const linkOptions = [
+      `<option value="">No linked Actor</option>`,
+      ...(linkedUuid && !candidates.some(candidate => candidate.uuid === linkedUuid)
+        ? [`<option value="${esc(linkedUuid)}" selected>Keep current link</option>`] : []),
+      ...candidates.map(candidate => {
+        const label = [candidate.name, candidate.type === "npc" ? "NPC" : "Character", candidate.folder?.name,
+          nameCounts.get(candidate.name) > 1 ? candidate.id : ""].filter(Boolean).join(" · ");
+        return `<option value="${esc(candidate.uuid)}"${linkedUuid === candidate.uuid ? " selected" : ""}>${esc(label)}</option>`;
+      })
+    ].join("");
     const result = await foundry.applications.api.DialogV2.wait({
       window: { title: `Realm Guard · Edit ${person.name}`, resizable: true },
       position: { width: 620 },
-      content: `<form class="realm-guard rg-m8-contact-dialog">
-        <div class="rg-brand">REALM GUARD / TORCHBEARER · SOCIAL NETWORK</div>
-        <h2>Edit Contact</h2>
-        <p>Edit identity details for this Contact. Actor links and Relationship history are preserved.</p>
+      content: `<div class="realm-guard rg-m8-contact-dialog">
+        <h2>Edit Relationship</h2>
         <div class="rg-m8-contact-grid">
           <label><span>Name *</span><input type="text" name="name" required value="${esc(person.name || "")}"></label>
           <label><span>Profession / Role</span><input type="text" name="profession" value="${esc(person.profession || "")}"></label>
           <label><span>People / Culture</span><input type="text" name="people" value="${esc(person.people || "")}"></label>
           <label><span>Location</span><input type="text" name="location" value="${esc(person.location || "")}"></label>
-          <label class="rg-contact-wide"><span>Notes</span><textarea name="notes" rows="4">${esc(person.notes || "")}</textarea></label>
+          <label class="rg-contact-wide"><span>Linked Actor</span><select name="actorUuid">${linkOptions}</select></label>
+          <label class="rg-contact-wide"><span>What connects you?</span><textarea name="notes" rows="4">${esc(person.notes || "")}</textarea></label>
         </div>
-      </form>`,
+      </div>`,
       modal: false,
       rejectClose: false,
       buttons: [
         {
           action: "save",
-          label: "Save Contact",
+          label: "Save Changes",
           icon: "fa-solid fa-floppy-disk",
           default: true,
           callback: (_event, button) => ({
@@ -1632,7 +1715,8 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
             profession: String(button.form?.elements?.profession?.value || "").trim(),
             people: String(button.form?.elements?.people?.value || "").trim(),
             location: String(button.form?.elements?.location?.value || "").trim(),
-            notes: String(button.form?.elements?.notes?.value || "").trim()
+            notes: String(button.form?.elements?.notes?.value || "").trim(),
+            actorUuid: String(button.form?.elements?.actorUuid?.value || "")
           })
         },
         { action: "cancel", label: "Cancel", callback: () => null }
@@ -1642,7 +1726,9 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     if (!result) return;
     if (!result.name) return ui.notifications.warn("Realm Guard: Contact Name is required.");
     try {
-      await updateM8Person(this.actor, personId, result);
+      const changes = Object.fromEntries(Object.entries(result).filter(([field, value]) => value !== (person[field] ?? "")));
+      if (!Object.keys(changes).length) return;
+      await updateM8Person(this.actor, personId, changes);
       ui.notifications.info(`Realm Guard: Updated Contact ${result.name}.`);
       await this.render({ force: true });
     } catch (error) {

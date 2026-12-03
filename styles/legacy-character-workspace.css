@@ -135,7 +135,6 @@
 .realm-guard.application .rg-sheet.character.rg-legacy-workspace .rg-tab-page[data-rg-page="skills"] .rg-untrained-main .rg-untrained-meta { padding:0!important; flex:0 0 auto!important; }
 .realm-guard.application .rg-sheet.character.rg-legacy-workspace .rg-tab-page[data-rg-page="skills"] .rg-untrained-main .rg-compact-progress { padding:0 2px!important; font-size:9px!important; white-space:nowrap; }
 .realm-guard.application .rg-sheet.character.rg-legacy-workspace .rg-tab-page[data-rg-page="skills"] .rg-untrained-skill .rg-untrained-actions .rg-compact-roll { color:#f7e7bd!important; -webkit-text-fill-color:#f7e7bd!important; background:#354b31!important; }
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace .rg-tab-page[data-rg-page="skills"] .rg-untrained-ability-head small { color:#654b2e!important; -webkit-text-fill-color:#654b2e!important; }
 
 /* Compact normal/Conflict roll forms. The class is applied only in Legacy Mixed. */
 .application.rg-compact-roll-window { max-width:calc(100vw - 24px)!important; }
@@ -143,7 +142,8 @@
 .application.rg-compact-roll-window .rg-compact-roll-dialog > .rg-roll-dialog-head,
 .application.rg-compact-roll-window .rg-compact-roll-dialog > .rg-obstacle-panel,
 .application.rg-compact-roll-window .rg-compact-roll-dialog > .rg-roll-target-picker,
-.application.rg-compact-roll-window .rg-compact-roll-dialog > .rg-teamwork,
+.application.rg-compact-roll-window .rg-compact-roll-dialog > .rg-m8-circles-roll-context,
+.application.rg-compact-roll-window .rg-compact-roll-dialog:not(:has(> .rg-nature-roll)) > .rg-teamwork,
 .application.rg-compact-roll-window .rg-compact-roll-dialog > .rg-condition-roll-preview,
 .application.rg-compact-roll-window .rg-compact-roll-dialog > .rg-conflict-roll-context { grid-column:1/-1; }
 .application.rg-compact-roll-window .rg-compact-roll-dialog fieldset { margin:0!important; padding:5px 7px!important; min-width:0!important; }

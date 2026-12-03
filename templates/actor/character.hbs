@@ -198,7 +198,9 @@
                   </div>
                   <div class="rg-m8-relationship-actions">
                     {{#if ../isGM}}<button type="button" data-action="changeRelationshipStatus" title="Change relationship status and record history"><i class="fa-solid fa-arrows-rotate"></i> Status</button>{{/if}}
-                    {{#if relationship.isDynamicContact}}{{#if ../isGM}}<button type="button" data-action="editDynamicContact" title="Edit Contact identity details"><i class="fa-solid fa-pen"></i> Edit Contact</button>{{/if}}{{/if}}
+                    {{#if ../canEditRelationships}}
+                    <button type="button" data-action="editDynamicContact" title="Edit Contact details or change the linked Actor"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
+                    {{else}}{{#if relationship.isDynamicContact}}{{#if ../isGM}}<button type="button" data-action="editDynamicContact" title="Edit Contact identity details"><i class="fa-solid fa-pen"></i> Edit Contact</button>{{/if}}{{/if}}{{/if}}
                     {{#if relationship.linkedActor.resolved}}
                     <button type="button" data-action="openRelationshipActor" title="Open linked Actor"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</button>
                     <button type="button" data-action="unlinkRelationshipActor" title="Remove Actor link only"><i class="fa-solid fa-link-slash"></i> Unlink</button>
@@ -258,7 +260,7 @@
       <div class="rg-skill-stack">
         <section class="rg-skill-group rg-trained-skills">
           <div class="rg-skill-group-title">
-            <div><strong>TRAINED & CUSTOM</strong><small>Skills ready for normal tests and advancement.</small></div>
+            <div><strong>TRAINED & CUSTOM</strong></div>
             <span class="rg-skill-count">{{trainedRoleCount}}</span>
           </div>
           <div class="rg-trained-list">
@@ -294,7 +296,7 @@
 
         <details class="rg-skill-group rg-untrained-skills" open>
           <summary class="rg-skill-group-title">
-            <div><strong>UNTRAINED</strong><small>Canonical Realm Guard skills not yet trained.</small></div>
+            <div><strong>UNTRAINED</strong></div>
             <span class="rg-skill-count">{{untrainedRoleCount}}</span>
           </summary>
           <div class="rg-untrained-grid">

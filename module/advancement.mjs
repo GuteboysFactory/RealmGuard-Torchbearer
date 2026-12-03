@@ -1,5 +1,26 @@
 const NS = "realm-guard";
 
+export const ADVANCEMENT_SOUND = "systems/realm-guard/assets/audio/tithuh-skill-advancement.wav";
+
+export async function postWiseLearned(actor, wise) {
+  const esc = foundry.utils.escapeHTML;
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    sound: ADVANCEMENT_SOUND,
+    content: `<div class="realm-guard rg-advancement-chat rg-celebration-chat"><div class="rg-celebration-kicker">NEW WISE LEARNED!</div><h2>${esc(actor.name)} learns ${esc(wise.name)}</h2></div>`
+  });
+}
+
+export async function postRankIncrease(actor, item, previous) {
+  const label = item.type === "trait" ? "TRAIT ADVANCEMENT" : "SKILL ADVANCEMENT";
+  const esc = foundry.utils.escapeHTML;
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    sound: ADVANCEMENT_SOUND,
+    content: `<div class="realm-guard rg-advancement-chat rg-celebration-chat"><div class="rg-celebration-kicker">${label}!</div><h2>${esc(actor.name)} advances ${esc(item.name)}</h2><p>${previous} → ${Number(item.system.rating)}</p></div>`
+  });
+}
+
 export const ABILITY_KEYS = ["nature", "will", "health", "resources", "circles"];
 
 export function abilityLabel(key) {
@@ -111,7 +132,7 @@ async function postSkillAdvanceChat(actor, role, oldRating, newRating) {
   const req = advancementRequirements(newRating);
   const esc = foundry.utils.escapeHTML;
   const content = `<div class="realm-guard rg-advancement-chat rg-celebration-chat"><div class="rg-celebration-kicker">SKILL ADVANCEMENT!</div><h2>${esc(actor.name)} advances ${esc(role.name)}!</h2><div class="rg-level-jump"><span>${esc(role.name)} ${oldRating}</span><i class="fa-solid fa-arrow-right"></i><strong>${esc(role.name)} ${newRating}</strong></div><p>New advancement track: <b>${req.passNeeded} Pass / ${req.failNeeded} Fail</b>.</p></div>`;
-  await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content });
+  await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content, sound: ADVANCEMENT_SOUND });
 }
 
 export async function recordHelperSkillTest(actor, roleId, passed) {
@@ -124,20 +145,21 @@ export async function recordHelperSkillTest(actor, roleId, passed) {
   const field = passed ? "passed" : "failed";
   const limit = passed ? req.passNeeded : req.failNeeded;
   const current = Math.max(0, Number(learning[field] ?? 0));
-  if (current < limit) await role.update({ [`system.learning.${field}`]: Math.min(limit, current + 1) });
-  const fresh = actor.items.get(roleId);
-  const p = Math.max(0, Number(fresh.system?.learning?.passed ?? 0));
-  const f = Math.max(0, Number(fresh.system?.learning?.failed ?? 0));
-  if (p < req.passNeeded || f < req.failNeeded) return false;
+  const next = Math.min(limit, current + 1);
+  const marks = { ...learning, [field]: next };
+  if (Number(marks.passed ?? 0) < req.passNeeded || Number(marks.failed ?? 0) < req.failNeeded) {
+    if (current < limit) await role.update({ [`system.learning.${field}`]: next });
+    return false;
+  }
   const nextRating = Math.min(6, rating + 1);
   const nextReq = advancementRequirements(nextRating);
-  await fresh.update({
+  await role.update({
     "system.rating": nextRating,
     "system.learning.passed": 0,
     "system.learning.failed": 0,
     "system.learning.passNeeded": nextReq.passNeeded,
     "system.learning.failNeeded": nextReq.failNeeded
   });
-  await postSkillAdvanceChat(actor, fresh, rating, nextRating);
+  await postSkillAdvanceChat(actor, role, rating, nextRating);
   return true;
 }

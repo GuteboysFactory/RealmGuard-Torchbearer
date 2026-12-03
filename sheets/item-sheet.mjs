@@ -3,6 +3,7 @@ import { fitWindowToViewport } from "../module/window-position-service.mjs";
 import { normalizeContainerPreset, detachContainedGear } from "../module/inventory.mjs";
 import { getActiveProfileCapabilities } from "../module/rules-profile-service.mjs";
 import { isDefaultSkill } from "../module/default-skills.mjs";
+import { postRankIncrease, postWiseLearned } from "../module/advancement.mjs";
 const { ItemSheetV2 } = foundry.applications.sheets;
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -55,9 +56,14 @@ export class RealmGuardItemSheet extends HandlebarsApplicationMixin(ItemSheetV2)
     // _processFormData before document updates. This yields one expanded object
     // and prevents dotted form keys from conflicting with nested Strict Wise data.
     let updateData = this._processFormData(event, form, formData);
+    const actor = this.item.parent;
+    const previousRating = Number(this.item.system?.rating ?? 0);
+    const wiseName = String(updateData.name ?? "").trim();
+    const learningWise = actor?.type === "character" && this.item.type === "wise"
+      && this.item.getFlag("realm-guard", "pendingWiseLearning") && wiseName && wiseName !== "New Wise";
+    if (learningWise) foundry.utils.setProperty(updateData, "flags.realm-guard.-=pendingWiseLearning", null);
     let wiseRerender = false;
     if (this.item.type === "wise" && usesRatedWises()) {
-      const previousRating = Number(this.item.system?.rating ?? 0);
       const nextRating = Number(foundry.utils.getProperty(updateData, "system.rating") ?? previousRating);
       wiseRerender = nextRating !== previousRating;
       if (wiseRerender && nextRating > 0) {
@@ -82,7 +88,14 @@ export class RealmGuardItemSheet extends HandlebarsApplicationMixin(ItemSheetV2)
       String(this.item.system.effectMode ?? "dice") !== String(foundry.utils.getProperty(updateData, "system.effectMode") ?? this.item.system.effectMode ?? "dice") ||
       String(this.item.system.frequency ?? "session") !== String(foundry.utils.getProperty(updateData, "system.frequency") ?? this.item.system.frequency ?? "session")
     );
-    await this.item.update(updateData);
+    const updated = await this.item.update(updateData);
+    if (updated && learningWise && !this.item.getFlag("realm-guard", "pendingWiseLearning")) {
+      await postWiseLearned(actor, this.item);
+    }
+    if (updated && actor?.type === "character" && ["role", "trait"].includes(this.item.type)
+      && Number(this.item.system.rating) > previousRating) {
+      await postRankIncrease(actor, this.item, previousRating);
+    }
     if (wiseRerender || gearRerender || tokenRerender || talentRerender) await this.render({ force: true });
   }
 

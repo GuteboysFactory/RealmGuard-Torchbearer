@@ -160,7 +160,8 @@ function installDialogCapture(ActorSheetClass) {
     const actor = this?.actor ?? null;
     if (actor) learningDecisionByActor.delete(actor);
     const result = await original.apply(this, args);
-    storeLearningDecision(actor, result, args?.[0]?.name ?? "");
+    if (args[1]?.response) storeLearningDecision(result?.actor, result?.options, result?.source?.name);
+    else storeLearningDecision(actor, result, args[0]?.name ?? "");
     return result;
   }, "_rgM4LearningCaptureWrapped");
 

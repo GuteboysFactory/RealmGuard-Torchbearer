@@ -38,6 +38,8 @@ import { installTeamworkWorkflow } from "./module/teamwork.mjs";
 import { installNpcBuilder } from "./module/npc-builder.mjs";
 import { installContextHelp } from "./module/context-help.mjs";
 import { installTokenNameHover } from "./module/token-hover.mjs";
+import { installPlayerChecks } from "./module/legacy-player-checks.mjs";
+import { installTokenMiniSheet } from "./module/token-mini-sheet.mjs";
 import { installCoreBaseline } from "./module/core-baseline.mjs";
 import { installRulesProfileInfrastructure } from "./module/rules-profile-service.mjs";
 import { installM10DFoundation } from "./module/m10d-tb2e-foundation.mjs";
@@ -150,6 +152,8 @@ Hooks.once("init", () => {
   installNpcBuilder();
   installContextHelp();
   installTokenNameHover();
+  installPlayerChecks();
+  installTokenMiniSheet();
   installConflictEngine();
   installRollChat();
   installLegacySession();

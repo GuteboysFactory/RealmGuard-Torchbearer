@@ -233,10 +233,10 @@
 }
 
 /* Compact uses a shared bottom row for the portrait tool, profile fields and Conditions. */
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-workspace-upper > .rg-statbar {
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-workspace-upper > .rg-statbar {
   margin-block:3px 0!important; padding-block:0!important;
 }
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header {
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-header {
   --rg-compact-header:#302d21;
   --rg-compact-label:#e5c890;
   grid-template-columns:126px minmax(0,1fr) 148px!important;
@@ -244,31 +244,31 @@
   gap:5px 10px!important;
   background:var(--rg-compact-header)!important;
 }
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-portrait-wrap {
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-portrait-wrap {
   grid-area:portrait; align-self:stretch; width:100%!important; height:auto!important; min-height:150px;
 }
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-portrait-stage {
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-portrait-stage {
   position:absolute; inset:0; width:100%!important; height:100%!important;
 }
-.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-identity {grid-area:identity}
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-meta {
+.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-identity {grid-area:identity}
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-meta {
   grid-area:resources; align-self:stretch; display:grid!important;
   grid-template-columns:minmax(0,1fr); grid-template-rows:repeat(3,auto) 1fr; gap:4px;
 }
-.realm-guard .rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-meta .rg-resource {padding-block:3px}
-.realm-guard .rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-meta .rg-resource > button {height:25px;min-height:25px}
-.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header-nature {grid-column:1/-1; max-height:104px; margin:0!important}
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header-nature .rg-nature-stat {
+.realm-guard .rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-meta .rg-resource {padding-block:3px}
+.realm-guard .rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-meta .rg-resource > button {height:25px;min-height:25px}
+.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-header-nature {grid-column:1/-1; max-height:104px; margin:0!important}
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-header-nature .rg-nature-stat {
   display:grid!important; justify-items:center; align-content:center; justify-content:stretch; grid-template-columns:1fr auto;
   gap:1px 4px!important; padding:3px 6px!important;
 }
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header-nature .rg-stat-roll {
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-header-nature .rg-stat-roll {
   grid-column:1/-1; min-height:18px!important; height:18px;
 }
-.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header-nature .rg-ability-learning {grid-row:3;grid-column:1/-1}
-.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header-nature .rg-nature-manage-btn {grid-row:2;grid-column:2}
-.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header-nature .rg-nature-values {grid-row:2;grid-column:1}
-.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header-nature .rg-compact-progress {
+.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-header-nature .rg-ability-learning {grid-row:3;grid-column:1/-1}
+.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-header-nature .rg-nature-manage-btn {grid-row:2;grid-column:2}
+.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-header-nature .rg-nature-values {grid-row:2;grid-column:1}
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace:is([data-rg-sheet-density="compact"],[data-rg-sheet-density="super-compact"]) .rg-header-nature .rg-compact-progress {
   flex-direction:row; gap:6px; min-height:14px!important;
 }
 .rg-legacy-workspace[data-rg-sheet-density="compact"] .rg-header > .rg-custom-roll-launch {grid-area:roll}
@@ -325,4 +325,290 @@
 }
 @container rg-npc (max-width:535px) {
   .realm-guard .rg-npc-workspace .rg-npc-main,.rg-npc-workspace .rg-npc-story {grid-template-columns:minmax(0,1fr)!important}
+}
+#players .player:has(.rg-player-check-count) .player-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.rg-player-check-count {
+  display: inline-grid;
+  flex: 0 0 18px;
+  inline-size: 18px;
+  block-size: 18px;
+  place-items: center;
+  margin-inline-start: auto;
+  border: 1px solid #a48a53;
+  border-radius: 50%;
+  background: #303529;
+  color: #f0dfb8;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.rg-player-checks {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+#players .rg-player-checks button {
+  inline-size: 15px;
+  block-size: 18px;
+  padding: 0;
+  border: 1px solid #716342;
+  border-radius: 2px;
+  background: #282e22;
+  color: #f0dfb8;
+  font-size: 11px;
+  line-height: 1;
+}
+
+#players .rg-player-checks button:disabled { opacity: 0.4; }
+#players .rg-player-checks button:not(:disabled):is(:hover, :focus-visible) {
+  border-color: #e8c485;
+  background: #3a462e;
+}
+
+.rg-token-mini-sheet {
+  position: fixed;
+  z-index: 99;
+  box-sizing: border-box;
+  inline-size: min(320px, calc(100vw - 16px));
+  max-block-size: min(65vh, 30rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid #887449;
+  background: #1c2019;
+  color: #f0e5c9;
+  box-shadow: 0 4px 14px #0009;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.rg-token-mini-sheet h2 {
+  margin: 0 0 6px;
+  padding: 2px 6px;
+  border: 0;
+  background: #363e2c;
+  color: #e8c485;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.rg-token-mini-sheet dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 8px;
+  margin: 0 0 7px;
+}
+
+.rg-token-mini-sheet dt { color: #e8c485; font-weight: 700; }
+.rg-token-mini-sheet dd { margin: 0; overflow-wrap: anywhere; }
+.rg-mini-abilities, .rg-mini-skills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+.rg-mini-skills { margin-top: 6px; padding-top: 6px; border-top: 1px solid #5b523a; }
+.rg-token-mini-sheet .rg-mini-test {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: auto;
+  padding: 2px 5px;
+  border: 1px solid #615639;
+  border-radius: 0;
+  background: #282e22;
+  color: #f0e5c9;
+  text-align: left;
+  font: inherit;
+}
+.rg-mini-test span { overflow-wrap: anywhere; }
+.rg-mini-test b { color: #e8c485; margin-inline-start: 4px; white-space: nowrap; }
+.rg-token-mini-sheet button.rg-mini-test:is(:hover, :focus-visible) {
+  border-color: #e8c485;
+  background: #3a462e;
+}
+
+.application.realm-guard.rg-super-compact-window {
+  isolation: isolate;
+  background: #d9aa67;
+}
+
+.application.realm-guard.rg-super-compact-window::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-style: solid;
+  border-image: url("../assets/ui/character-parchment.webp") 13% 10% 13% 10% fill / 44px 32px stretch;
+}
+
+.rg-super-compact-window.realm-guard > .window-content:has(.rg-sheet.character) {
+  background: transparent !important;
+}
+
+.rg-super-compact-window.realm-guard > .window-content:has(.rg-sheet.character)::before { display: none; }
+
+.application.realm-guard.rg-super-compact-window > .window-header {
+  position: relative;
+  z-index: 3;
+  overflow: visible;
+  background: linear-gradient(180deg, #1b120bc4, #28190d72 73%, #371f0e33) !important;
+  border-bottom: 0;
+  box-shadow: none;
+  color: #fff0d3;
+}
+
+.rg-super-compact-window > .window-header > :is(.window-title, .header-control) {
+  color: #fff0d3 !important;
+  text-shadow: 0 1px 2px #241306, 0 0 5px #241306;
+}
+
+.rg-super-compact-window .rg-super-controls {
+  display: grid;
+  grid-template-columns: repeat(var(--rg-super-ability-columns, 4), minmax(0, 1fr));
+  gap: 4px;
+  margin-top: auto;
+}
+.rg-super-compact-window .rg-super-controls > .rg-condition-launch {
+  grid-column: -2 / -1;
+  width: 100%;
+  margin: 0;
+}
+.rg-super-compact-window .rg-super-controls .rg-condition-launch-button {
+  gap: 6px;
+  justify-content: center;
+  width: 100%;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px !important;
+  background: #2b2117bf !important;
+  border-color: #e8c38b8a !important;
+  border-radius: 4px !important;
+  font-size: 11px;
+}
+.rg-super-compact-window .rg-super-controls .rg-condition-launch-button:hover { background: #463523 !important; }
+.rg-super-compact-window .rg-super-controls .rg-condition-dropdown {
+  top: calc(100% + 5px);
+  right: 0;
+  left: auto;
+  width: min(390px, calc(100cqw - 180px));
+  white-space: normal;
+}
+.rg-super-compact-window .rg-super-controls .rg-condition-dropdown::before { left: auto; right: 26px; }
+
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="super-compact"] .rg-header {
+  grid-template-areas: "portrait identity resources";
+  row-gap: 6px !important;
+}
+.rg-super-compact-window .rg-identity {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="super-compact"] .rg-super-abilities {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(var(--rg-super-ability-columns, 4), minmax(0, 1fr)) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="super-compact"] .rg-header-toggle:not([aria-expanded="false"]) {
+  transform: translate(-50%, 10px);
+}
+.rg-super-compact-window .rg-super-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  color: #e7ca8e;
+  line-height: 1;
+}
+.rg-super-level {
+  border: 1px solid #816141;
+  border-radius: 3px;
+  padding: 5px 6px;
+  background: #242216;
+  color: #f0d7a1;
+  font-size: 11px;
+}
+.rg-super-spent { display: grid; gap: 4px; font-size: 10px; white-space: nowrap; text-transform: uppercase; }
+.rg-super-spent b { margin-inline-start: 2px; color: #ffe8b5; }
+.rg-super-spent i { height: 2px; background: #57482c; }
+.rg-super-spent em { display: block; height: 100%; background: #c9a868; }
+.rg-super-compact-window [data-rg-character-page="background"] .rg-character-facts { grid-column: 1 / -1; }
+
+.realm-guard.rg-super-compact-window [data-rg-character-page="overview"] .rg-character-grid {
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  align-items: start;
+  gap: 8px;
+}
+.rg-super-compact-window [data-rg-character-page="overview"] .rg-drives {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 4px;
+  padding: 7px 8px;
+}
+.rg-super-compact-window .rg-drives label {
+  display: grid;
+  grid-template-columns: 67px minmax(0, 1fr);
+  align-items: start;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+}
+.rg-super-compact-window .rg-drives textarea {
+  field-sizing: content;
+  min-height: 25px !important;
+  padding: 4px 7px;
+  margin: 0;
+  width: 100%;
+  font-size: 13px;
+}
+.rg-super-compact-window [data-rg-character-page="overview"] .rg-character-support-grid {
+  grid-column: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+.rg-super-compact-window [data-rg-character-page="overview"] .rg-character-support-grid > .rg-panel { margin: 0; }
+.rg-super-compact-window [data-rg-character-page="overview"] .rg-progression-panel { grid-column: 2; margin: 0; }
+.rg-super-compact-window [data-rg-character-page="overview"] .rg-talent-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.rg-super-compact-window :is(.rg-talent-card, .at-ki-pc-panel) summary { cursor: pointer; }
+.rg-super-compact-window .rg-talent-card summary { color: #ead9b4; font-size: 11px; }
+.rg-super-compact-window .at-ki-pc-panel {
+  order: 1;
+  grid-column: 1 / -1;
+}
+.rg-super-compact-window .at-ki-pc-panel summary { font-weight: 700; }
+
+@container rgworkspace (max-width: 645px) {
+  .realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="super-compact"] .rg-header {
+    grid-template-columns: 88px minmax(0, 1fr) !important;
+    grid-template-areas: "portrait identity" "resources resources";
+  }
+  .realm-guard.application .rg-sheet.character.rg-legacy-workspace[data-rg-sheet-density="super-compact"] .rg-meta {
+    grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+    grid-template-rows: none;
+  }
+  .rg-super-compact-window .rg-super-controls { --rg-super-ability-columns: 2; }
+}
+@container rgworkspace (max-width: 520px) {
+  .realm-guard.rg-super-compact-window [data-rg-character-page="overview"] .rg-character-grid,
+  .realm-guard.rg-super-compact-window [data-rg-character-page="overview"] .rg-character-support-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rg-super-compact-window [data-rg-character-page="overview"] .rg-progression-panel { grid-column: 1; }
 }

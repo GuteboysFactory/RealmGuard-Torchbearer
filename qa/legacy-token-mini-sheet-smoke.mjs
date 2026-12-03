@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { actorData, installPlaytestFixture } from "./lib/playtest-foundry-fixture.mjs";
+
+const fixture = installPlaytestFixture();
+const { playerCheckCount } = await import("../module/legacy-player-checks.mjs");
+const { miniSheetActor } = await import("../module/token-mini-sheet.mjs");
+CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE = 0;
+fixture.gm.hasRole = fixture.player.hasRole = fixture.observer.hasRole = role => role === "PLAYER";
+
+const actor = new Actor(actorData("imir"));
+const npc = new Actor({ ...actorData("npc"), type: "npc", ownership: { default: 0 } });
+fixture.player.character = actor;
+fixture.gm.character = actor;
+game.actors.push(actor, npc);
+const token = { actor, visible: true, document: { baseActor: actor, hidden: false } };
+const npcToken = { ...token, actor: npc, document: { ...token.document, baseActor: npc } };
+assert.equal(playerCheckCount(fixture.player), 0);
+await actor.update({ "system.resources.checks.value": 2 });
+assert.equal(playerCheckCount(fixture.player), 2);
+assert.equal(playerCheckCount(fixture.gm), null);
+assert.equal(playerCheckCount(fixture.observer), null);
+assert.equal(playerCheckCount({ character: npc }), null);
+
+assert.equal(miniSheetActor(token, fixture.player), actor);
+assert.equal(miniSheetActor(token, fixture.observer), actor, "An active party character can be viewed");
+actor.ownership.observer = CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE;
+assert.equal(miniSheetActor(token, fixture.observer), null, "Explicit denial takes precedence over party access");
+delete actor.ownership.observer;
+fixture.player.active = false;
+assert.equal(miniSheetActor(token, fixture.observer), null, "Offline owner does not grant party access");
+fixture.player.active = true;
+assert.equal(miniSheetActor({ ...token, visible: false }, fixture.player), null);
+assert.equal(miniSheetActor({ ...token, isPreview: true }, fixture.gm), null);
+token.document.hidden = true;
+assert.equal(miniSheetActor(token, fixture.player), null);
+assert.equal(miniSheetActor(token, fixture.gm), actor);
+assert.equal(miniSheetActor(npcToken, fixture.observer), null);
+npc.testUserPermission = (user, permission) => user === fixture.observer && permission === "OBSERVER";
+assert.equal(miniSheetActor(npcToken, fixture.observer), npc);
+console.log("PASS legacy mini-sheet and Checks · count, assignments, party and NPC visibility, explicit denial and hidden tokens");
