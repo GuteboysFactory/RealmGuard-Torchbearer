@@ -533,6 +533,12 @@
   color: #e7ca8e;
   line-height: 1;
 }
+.rg-super-progress [data-action="manageProgression"] {
+  flex: none;
+  width: 25px;
+  min-height: 23px;
+  padding: 2px;
+}
 .rg-super-level {
   border: 1px solid #816141;
   border-radius: 3px;

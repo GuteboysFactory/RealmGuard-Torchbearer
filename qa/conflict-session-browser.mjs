@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = fileURLToPath(new URL('../', import.meta.url));
-const exportList = 'renderConflictWindow, handleWindowAction, startConflictDialog, currentState, setPublicState, setPrivateState, eligibleActionRoles, executeActorPool, gmApplyActionRoll, gmApplyDisposition, finishConflict, reopenConflict, revealCurrentAction, canSideRoll, conflictSideCard, gmHandleRangerPlan, cardPlannerHtml, applyEquipment, actorById, rollDisposition, advanceAfterAction, gmApplyManeuverChoice, gearActionModifiers, availableConflictWeapons, applyDispositionAllocation, reserveDispositionAuthoritative, releaseDispositionRoll, onSocket, rollCurrentAction';
+const exportList = 'renderConflictWindow, handleWindowAction, startConflictDialog, currentState, setPublicState, setPrivateState, eligibleActionRoles, executeActorPool, gmApplyActionRoll, gmApplyDisposition, finishConflict, reopenConflict, revealCurrentAction, canSideRoll, conflictSideCard, gmHandleRangerPlan, cardPlannerHtml, actorById, rollDisposition, advanceAfterAction, gmApplyManeuverChoice, gearActionModifiers, availableConflictWeapons, applyDispositionAllocation, reserveDispositionAuthoritative, releaseDispositionRoll, onSocket, rollCurrentAction';
 const server = http.createServer(async (request,response) => {
   try {
     const url=new URL(request.url,'http://localhost');
@@ -242,7 +242,7 @@ try {
  await gmRoster.locator('summary').click();
  for(const name of ['Rain','Wind']){await gmRoster.locator('[data-custom-name]').fill(name);await gmRoster.locator('[data-custom-add]').click();}
  await gmRoster.locator('[data-roster-search]').fill('enemy');await gmRoster.locator('[data-add="enemy"]').click();
- await page.locator('[name="type"]').selectOption('chase');await page.locator('[data-dialog-action="start"]').click();await page.evaluate(()=>startPromise);
+ await page.locator('[name="type"]').selectOption('argument');await page.locator('[data-dialog-action="start"]').click();await page.evaluate(()=>startPromise);
  assert.deepEqual(await page.evaluate(()=>({actors:game.actors.size===beforeActorCount,opponents:conflict.currentState().gm.participantIds.length,temporary:conflict.currentState().gm.temporaryOpponents.length})),{actors:true,opponents:3,temporary:2});
  console.log("// Starting Disposition opens");
  // Starting Disposition opens the ordinary roll dialog directly, including its normal choices.
@@ -256,7 +256,13 @@ try {
  await page.locator('[name="method"]').selectOption('manual');await page.locator('[name="fixed"]').fill('8');
  await page.locator('[data-dialog-action="continue"]').click();await page.evaluate(()=>optionalPromise);
  await page.evaluate(async()=>{const s=conflict.currentState();await conflict.gmApplyDisposition({side:'gm',disposition:8},s);await conflict.gmApplyDisposition({side:'ranger',disposition:8},conflict.currentState());});
- assert.equal(await page.evaluate(()=>conflict.currentState().stage),'equipment');
+ assert.equal(await page.evaluate(()=>conflict.currentState().stage),'allocation');
+ const allocationButton = page.locator('[data-conflict-action="allocate-disposition"][data-side="gm"]');
+ await allocationButton.click();
+ const allocatedOpponents = await page.evaluate(() => conflict.currentState().gm.participantIds);
+ for (const [index, points] of [3, 3, 2].entries()) await page.locator(`[name="current_${allocatedOpponents[index]}"]`).fill(String(points));
+ await page.locator('[data-dialog-action="save"]').click();
+ await page.waitForFunction(() => conflict.currentState().stage === 'equipment');
  assert.equal(await page.locator('.rg-equipment-step select').first().inputValue(),'');
  assert.equal(await page.locator('.rg-card-deck').count(),0);
  await page.locator('[data-conflict-action="lock-equipment"][data-side="gm"]').click();assert.equal(await page.evaluate(()=>Boolean(conflict.currentState().equipmentLocks.gm)),false);
@@ -265,19 +271,72 @@ try {
  await page.locator('[data-conflict-action="lock-equipment"][data-side="gm"]').click();
  await page.evaluate(()=>{game.user=fx.player;const s=conflict.currentState();for(const id of s.ranger.participantIds){game.actors.get(id).items.push({id:'boots',type:'gear',name:'Travel boots',system:{inventory:{mode:'worn'}}});}game.socket.emit=(_channel,message)=>{window.lastIntent=message;};conflict.renderConflictWindow(s,{force:true});});
  const rangerIds=await page.evaluate(()=>conflict.currentState().ranger.participantIds);
- for(const id of rangerIds)await page.locator(`[data-conflict-weapon-actor="${id}"]`).selectOption('gear:boots');
- await page.locator('[data-conflict-action="lock-equipment"][data-side="ranger"]').click();
- await page.evaluate(async()=>{game.user=fx.gm;await conflict.applyEquipment(lastIntent.payload,conflict.currentState());});
+ const rangerSelect = id => page.locator(`[data-conflict-weapon-actor="${id}"][data-side="ranger"]`);
+ const rangerConfirm = page.locator('[data-conflict-action="lock-equipment"][data-side="ranger"]');
+ await rangerSelect(rangerIds[0]).selectOption('gear:boots');
+ await page.evaluate(async () => {
+   game.user = fx.gm;
+   await conflict.onSocket({ ...lastIntent, senderId: fx.observer.id });
+   if (conflict.currentState().equipmentDrafts?.[lastIntent.payload.actorId] === 'gear:boots') throw new Error('Observer edited player equipment');
+   await conflict.onSocket(lastIntent);
+ });
+ assert.equal(await rangerSelect(rangerIds[0]).inputValue(), 'gear:boots', 'GM sees the Ranger draft before confirmation');
+ await rangerSelect(rangerIds[0]).selectOption('');
+ await page.waitForFunction(id => conflict.currentState().equipmentDrafts?.[id] === '', rangerIds[0]);
+ await page.evaluate(() => { game.user = fx.player; conflict.renderConflictWindow(conflict.currentState(), { force: true }); });
+ assert.equal(await rangerSelect(rangerIds[0]).inputValue(), '', 'Player sees the draft cleared by the GM');
+ await page.evaluate(() => { game.user = fx.gm; conflict.renderConflictWindow(conflict.currentState(), { force: true }); });
+ await rangerSelect(rangerIds[0]).selectOption('gear:boots');
+ await page.waitForFunction(id => conflict.currentState().equipmentDrafts?.[id] === 'gear:boots', rangerIds[0]);
+ await page.evaluate(() => { game.user = fx.player; conflict.renderConflictWindow(conflict.currentState(), { force: true }); });
+ assert.equal(await rangerSelect(rangerIds[0]).inputValue(), 'gear:boots', 'Player sees the draft chosen by the GM');
+ await page.evaluate(() => { game.user = fx.gm; conflict.renderConflictWindow(conflict.currentState(), { force: true }); });
+ await rangerConfirm.click();
  assert.equal(await page.evaluate(()=>conflict.currentState().stage),'gmPlan');
  for(const [index,action]of ['attack','defend','maneuver'].entries()){await page.locator(`.rg-card-deck [data-action-card="${action}"]`).click();await page.locator(`[data-plan-actor="${index}"][data-plan-side="gm"]`).selectOption(opponentIds[index]);}
  await page.locator('[data-conflict-action="lock-plan"][data-side="gm"]').click();
  await page.evaluate(()=>{game.user=fx.player;conflict.renderConflictWindow(conflict.currentState(),{force:true});});
  for(const action of ['attack','defend','maneuver'])await page.locator(`.rg-card-deck [data-action-card="${action}"]`).click();
  await page.locator('[data-conflict-action="lock-plan"][data-side="ranger"]').click();
- await page.evaluate(async()=>{game.user=fx.gm;await conflict.gmHandleRangerPlan(lastIntent,conflict.currentState());});
- assert.equal(await page.evaluate(()=>conflict.currentState().stage),'ready');
- await page.locator('[data-conflict-action="reveal"]').click();assert.equal(await page.evaluate(()=>conflict.currentState().revealed[0].gmActorId),opponentIds[0]);
- await page.evaluate(async()=>{const s=conflict.currentState();s.currentIndex=1;s.stage='ready';await conflict.setPublicState(s);await conflict.revealCurrentAction(s);});
+ await page.evaluate(async () => {
+   // The primary GM differs from the GM who locked the Opposition plan.
+   const primary = { id: 'assistant', isGM: true, active: true };
+   const keeperId = sessionStorage.getItem('rg-conflict-disposition-client');
+   const privatePlans = fx.settings.get('conflictPrivateState');
+   game.users.push(primary);
+   game.user = primary;
+   fx.settings.delete('conflictPrivateState');
+   sessionStorage.setItem('rg-conflict-disposition-client', 'assistant-browser');
+   await conflict.onSocket(lastIntent);
+   if (conflict.currentState().stage !== 'rangerPlan') throw new Error('Primary GM must leave the Ranger plan to its keeper');
+   game.user = fx.gm;
+   sessionStorage.setItem('rg-conflict-disposition-client', keeperId);
+   fx.settings.set('conflictPrivateState', privatePlans);
+   await conflict.onSocket(lastIntent);
+   if (conflict.currentState().stage !== 'ready') throw new Error('GM who locked the cards must receive the Ranger plan');
+   if (JSON.stringify(conflict.currentState()).includes('rangerPlan"')) throw new Error('Unrevealed cards leaked into public state');
+   game.user = primary;
+   sessionStorage.setItem('rg-conflict-disposition-client', 'assistant-browser');
+   await conflict.revealCurrentAction(conflict.currentState());
+   if (conflict.currentState().stage !== 'ready') throw new Error('A different GM must leave Flip to the keeper');
+   game.user = fx.gm;
+   sessionStorage.setItem('rg-conflict-disposition-client', keeperId);
+   const ready = conflict.currentState();
+   await Promise.all([conflict.revealCurrentAction(ready), conflict.revealCurrentAction(ready)]);
+   primary.active = false;
+ });
+ assert.equal(await page.evaluate(() => conflict.currentState().revealed.length), 1);
+ assert.equal(await page.evaluate(() => conflict.currentState().revealed[0].gmActorId), opponentIds[0]);
+ await page.evaluate(async () => {
+   const state = conflict.currentState();
+   const pair = state.revealed[0];
+   await conflict.gmApplyActionRoll({ side: 'gm', exchange: 1, actionIndex: 0, roll: { actorId: pair.gmActorId, successes: 0, pool: 1, faces: [1] } }, state);
+   await conflict.gmApplyActionRoll({ side: 'ranger', exchange: 1, actionIndex: 0, roll: { actorId: pair.rangerActorId, successes: 4, pool: 4, faces: [4, 4, 4, 4] } }, state);
+   const next = conflict.currentState();
+   if (next.stage !== 'ready' || next.currentIndex !== 1) throw new Error('The first Argument action must advance');
+   if (next.gm.disposition.current !== 4 || next.gm.individualDisposition[pair.gmActorId].current !== 0) throw new Error('Opposition damage must reconcile with the GM allocation');
+   await conflict.revealCurrentAction(next);
+ });
  assert.equal(await page.evaluate(()=>conflict.currentState().revealed.find(pair=>pair.index===1).gmActorId),opponentIds[1]);
  assert.ok(await page.evaluate(()=>conflict.actorById(conflict.currentState().gm.participantIds[1]).temporaryOpposition));
  // Disarm targets the declared custom benefit and leaves the inventory item intact.

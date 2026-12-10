@@ -18,7 +18,7 @@ import { bindRollSourcePicker, rollSourcePickerHtml } from "../module/roll-sourc
 import { createInventoryTestGear } from "../module/qa-tools.mjs";
 import { chooseRealmGuardArt } from "../module/theme-art.mjs";
 import { openRangerPortraitEditor, rangerPortraitState, setRangerOriginalPortrait } from "../module/portrait-editor.mjs";
-import { traitPositiveStatus } from "../module/traits.mjs";
+import { resetLockedTraitUse, traitPositiveStatus } from "../module/traits.mjs";
 import { tokenPowerOptionViews, tokenPowerEffectSummary, tokenPowerLinkSummary, tokenPowerLevel, tokenPowerUsed } from "../module/tokens-of-power.mjs";
 import { progressionView, setProgressionTotals, spendTrackedResource } from "../module/progression.mjs";
 import { abilityLearning, adjustAbilityLearning, recordAbilityTest, recordHelperSkillTest, abilityLabel, ADVANCEMENT_SOUND, postRankIncrease } from "../module/advancement.mjs";
@@ -147,6 +147,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       createTalent: RealmGuardActorSheet._createTalent,
       chooseTalent: RealmGuardActorSheet._chooseTalent,
       manageProgression: RealmGuardActorSheet._manageProgression,
+      resetLockedTrait: RealmGuardActorSheet._resetLockedTrait,
       createCondition: RealmGuardActorSheet._createCondition,
       addDefaultConditions: RealmGuardActorSheet._addDefaultConditions,
       deleteItem: RealmGuardActorSheet._deleteItem,
@@ -539,6 +540,9 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       communityBackground: legacyMixedPolishEnabled() ? actor.getFlag?.("realm-guard", "communityBackground") ?? "" : "",
       station: RG_STATIONS[String(actor.system.rank ?? "").toLowerCase()] ?? null,
       traits: actor.traits,
+      lockedTraitIds: game.user?.isGM && this.isEditable ? Object.fromEntries(actor.traits
+        .filter(trait => { const status = traitPositiveStatus(actor, trait); return !status.available && status.used > 0; })
+        .map(trait => [trait.id, true])) : {},
       wises: actor.wises,
       gear: actor.gear,
       tokenPowers,
@@ -607,20 +611,31 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     const created = await chooseTalentForActor(this.actor);
     if (created) await this.render({ force: true });
   }
+  static async _resetLockedTrait(_event, target) {
+    if (!this.isEditable || !game.user?.isGM) return;
+    const trait = this.actor.items.get(target.closest("[data-item-id]")?.dataset.itemId);
+    if (await resetLockedTraitUse(this.actor, trait)) {
+      ui.notifications.info("Realm Guard: " + trait.name + " is available again this session.");
+      if (this.rendered) await this.render();
+    }
+  }
   static async _manageProgression(){
     if (!getActiveM10BSessionCirclesProgressionPolicy().progression.lifetimeSpendLevelTrackingEnabled) return ui.notifications.warn("Realm Guard: Lifetime Fate/Persona Level progression is disabled by the active Rules Profile. Preserved counters are read-only rule data.");
-    if (!game.user?.isGM) return ui.notifications.warn("Realm Guard: Lifetime progression counters are GM-managed.");
+    if (!game.user?.isGM || !this.isEditable) return ui.notifications.warn("Realm Guard: Lifetime progression counters are GM-managed.");
     const view = progressionView(this.actor);
     const result = await foundry.applications.api.DialogV2.wait({
       window: { title: `Realm Guard · Progression · ${foundry.utils.escapeHTML(this.actor.name)}`, resizable: true },
-      content: `<div class="rg-progression-admin"><p>Use this only to credit historical spend from sessions played before v0.23. Normal committed Fate/Persona spending is tracked automatically.</p><div class="rg-grid-4 compact"><label>Lifetime Fate spent <input type="number" name="spentFate" min="0" value="${view.spentFate}"></label><label>Lifetime Persona spent <input type="number" name="spentPersona" min="0" value="${view.spentPersona}"></label></div><p><b>Level is derived automatically from both totals.</b></p></div>`,
+      content: `<div class="rg-progression-admin"><p>Correct the lifetime spent totals. Normal spending is tracked automatically. This does not change current Fate or Persona.</p><div class="rg-grid-4 compact"><label>Lifetime Fate spent <input type="number" name="spentFate" min="0" step="1" required value="${view.spentFate}"></label><label>Lifetime Persona spent <input type="number" name="spentPersona" min="0" step="1" required value="${view.spentPersona}"></label></div><p><b>Level is derived automatically from both totals.</b></p></div>`,
       modal: false, rejectClose: false,
       buttons: [
-        { action: "save", label: "Save Progression", icon: "fa-solid fa-floppy-disk", default: true, callback: (_e,b) => ({ fate: Number(b.form?.elements?.spentFate?.value ?? 0), persona: Number(b.form?.elements?.spentPersona?.value ?? 0) }) },
+        { action: "save", label: "Save Progression", icon: "fa-solid fa-floppy-disk", default: true, callback: (_e,b) => ({ fate: b.form?.elements?.spentFate?.valueAsNumber, persona: b.form?.elements?.spentPersona?.valueAsNumber }) },
         { action: "cancel", label: "Cancel", callback: () => null }
       ]
     });
     if (!result) return;
+    if (![result.fate, result.persona].every(value => Number.isSafeInteger(value) && value >= 0)) {
+      return ui.notifications.warn("Realm Guard: Enter a whole, non-negative value for both totals.");
+    }
     const updated = await setProgressionTotals(this.actor, result.fate, result.persona);
     if (updated?.ok) { ui.notifications.info(`Realm Guard: Progression updated · Level ${updated.level}.`); await this.render({ force: true }); }
   }

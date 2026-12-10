@@ -1,7 +1,8 @@
 // One team pool; new multi-player conflicts require an explicit distribution.
-export function activeConflictParticipants(state) {
-  const ids = state?.ranger?.participantIds ?? [];
-  const allocation = state?.ranger?.individualDisposition;
+export function activeConflictParticipants(state, side = "ranger") {
+  const team = state?.[side];
+  const ids = team?.participantIds ?? (team?.actorId ? [team.actorId] : []);
+  const allocation = team?.individualDisposition;
   return allocation ? ids.filter(id => Number(allocation[id]?.current ?? 0) > 0) : [...ids];
 }
 
@@ -17,14 +18,19 @@ export function createTemporaryOpposition(data) {
   };
 }
 
-export function dispositionAllocationPending(state) {
-  const allocation = state?.ranger?.individualDisposition;
-  if (state?.dispositionAllocationRequired && state.ranger?.disposition?.rolled && state.ranger.participantIds.length > 1 && !allocation) return true;
-  return Boolean(allocation && (state.ranger.participantIds ?? []).reduce((n, id) => n + Number(allocation[id]?.current ?? 0), 0) !== Number(state.ranger.disposition.current));
+export function dispositionAllocationPending(state, side) {
+  if (!side) return ["ranger", "gm"].some(team => dispositionAllocationPending(state, team));
+  const team = state?.[side];
+  const allocation = team?.individualDisposition;
+  const ids = team?.participantIds ?? [];
+  const required = side === "ranger" ? state?.dispositionAllocationRequired : team?.dispositionAllocationRequired;
+  if (required && team?.disposition?.rolled && ids.length > 1 && !allocation) return true;
+  return Boolean(allocation && ids.reduce((n, id) => n + Number(allocation[id]?.current ?? 0), 0) !== Number(team.disposition.current));
 }
 
-export function validateDispositionAllocation(state, allocation) {
-  const ids = state?.ranger?.participantIds ?? [];
+export function validateDispositionAllocation(state, allocation, side = "ranger") {
+  const team = state?.[side];
+  const ids = team?.participantIds ?? [];
   if (!allocation || Object.keys(allocation).some(id => !ids.includes(id))) return false;
   let start = 0, current = 0;
   for (const id of ids) {
@@ -32,7 +38,7 @@ export function validateDispositionAllocation(state, allocation) {
     if (!row || !Number.isInteger(row.start) || !Number.isInteger(row.current) || row.start < 0 || row.current < 0 || row.current > row.start) return false;
     start += row.start; current += row.current;
   }
-  return start === Number(state.ranger.disposition.start) && current === Number(state.ranger.disposition.current);
+  return start === Number(team.disposition.start) && current === Number(team.disposition.current);
 }
 
 export function captureConflictView(root) {

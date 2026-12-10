@@ -85,7 +85,7 @@
 
       <section class="rg-panel rg-npc-traits">
         <div class="rg-panel-title"><h2>Traits</h2><button type="button" data-action="createTrait">+ Trait</button></div>
-        {{#each traits as |trait|}}<div class="rg-npc-line" data-item-id="{{trait.id}}"><span>{{trait.name}}</span><b>L{{trait.system.rating}}</b><button type="button" data-action="editItem">✎</button><button type="button" data-action="deleteItem">×</button></div>{{else}}<p class="rg-empty">No Traits.</p>{{/each}}
+        {{#each traits as |trait|}}<div class="rg-npc-line" data-item-id="{{trait.id}}"><span>{{trait.name}}</span><b>L{{trait.system.rating}}</b>{{#if (lookup ../lockedTraitIds trait.id)}}<button type="button" class="rg-reset-locked-trait" data-action="resetLockedTrait" title="Reset this Trait for the current session" aria-label="Reset {{trait.name}}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>{{/if}}<button type="button" data-action="editItem">✎</button><button type="button" data-action="deleteItem">×</button></div>{{else}}<p class="rg-empty">No Traits.</p>{{/each}}
       </section>
 
 

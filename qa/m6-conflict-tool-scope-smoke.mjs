@@ -9,7 +9,7 @@ assert.equal(exchangeToolScopeIsConsistent(plan,{dev:"gear:shield",other:"gear:b
 const conflicts=fs.readFileSync("module/conflicts.mjs","utf8");
 assert.ok(conflicts.includes("Exchange Weapon / Tool"));
 assert.ok(conflicts.includes("Locked for the Exchange"));
-assert.ok(conflicts.includes("applyExchangeToolScope(gmActionPlan, gmWeaponIds)"));
+assert.ok(conflicts.includes('saveConflictPlan(latest, "gm", applyExchangeToolScope(plan, weaponIds))'));
 assert.ok(conflicts.includes("const validatedPlan = applyExchangeToolScope(plan, rangerWeaponIds);"));
 assert.ok(conflicts.includes("const validatedPlan = applyExchangeToolScope(plan, weaponIds);"));
 assert.ok(!conflicts.includes("data-plan-weapon="));

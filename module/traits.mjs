@@ -98,6 +98,14 @@ export async function consumeTraitPositiveUse(actor, trait) {
   return { consumed: true, used: next, limit, remaining: Math.max(0, limit - next), level };
 }
 
+export async function resetLockedTraitUse(actor, trait) {
+  if (!globalThis.game?.user?.isGM || trait?.type !== "trait" || actor?.items?.get(trait.id) !== trait) return false;
+  const status = traitPositiveStatus(actor, trait);
+  if (status.available || !status.used || !status.limit) return false;
+  await actor.update({ ["flags." + NS + "." + USE_FLAG + ".-=" + trait.id]: null });
+  return true;
+}
+
 export async function resetTraitSessionUses(actor) {
   if (!actor) return 0;
   const uses = actor.getFlag?.(NS, USE_FLAG) ?? {};

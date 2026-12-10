@@ -111,7 +111,7 @@
   color:var(--rgp-muted) !important;
 }
 .realm-guard .rg-sheet.character .rg-tab-page[data-rg-page="character"] .rg-panel label,
-.realm-guard .rg-sheet.character .rg-tab-page[data-rg-page="character"] .rg-panel p,
+.realm-guard .rg-sheet.character .rg-tab-page[data-rg-page="character"] .rg-panel p:not(.rg-talent-description),
 .realm-guard .rg-sheet.character .rg-tab-page[data-rg-page="character"] .rg-panel .rg-empty {
   color:var(--rgp-muted) !important;
 }

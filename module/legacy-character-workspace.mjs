@@ -258,6 +258,8 @@ function addCompactProgression(actor, top, panel) {
     track.innerHTML = `<span>${label} <b>${spent}${goal == null ? "" : ` / ${goal}`}</b></span><i aria-hidden="true"><em style="width:${percent}%"></em></i>`;
     progress.append(track);
   }
+  const manage = panel.querySelector('[data-action="manageProgression"]');
+  if (manage) progress.append(manage);
   top.querySelector(".rg-brand-lockup")?.replaceWith(progress);
   const heading = panel.querySelector(".rg-panel-title");
   heading.querySelector("h2").innerHTML = '<i class="fa-solid fa-sparkles"></i> Talents';

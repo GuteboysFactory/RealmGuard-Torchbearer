@@ -191,10 +191,11 @@ function privateState() {
 async function setPrivateState(value) {
   await game.settings.set(SYSTEM_ID, PRIVATE_SETTING, JSON.stringify(value ?? {}));
 }
-async function setPublicState(value) {
+async function setPublicState(value, { checkpoint = true } = {}) {
   if (!game.user?.isGM) throw new Error("Realm Guard: only the GM may write Conflict state.");
   if(value)value.stateRevision=Number(currentState()?.stateRevision??0)+1;
-  await recordConflictCheckpoint(value);
+  if (checkpoint) await recordConflictCheckpoint(value);
+  else if (checkpointState?.id === value.id) checkpointState = clone(value);
   if(value)value.stepRevision=Number(privateState().stepHistory?.length??0);
   await game.settings.set(SYSTEM_ID, PUBLIC_SETTING, value ? JSON.stringify(value) : "");
 }
@@ -212,7 +213,8 @@ function canControlSide(state,side,user=game.user){if(side==="ranger")return Boo
 function canPlanSide(state,side){if(side==="gm"&&state.gm.captainId)return !game.user?.isGM&&canControlSide(state,side);return side==="gm"?Boolean(game.user?.isGM):!game.user?.isGM&&canCaptainControl(state);}
 function canSideRoll(state, side) {
   if (dispositionAllocationPending(state)) return false;
-  if (side === "gm") return Boolean(game.user?.isGM || state.gm.captainId && actorById(gmActingId(state))?.isOwner);
+  if (side === "gm") return activeConflictParticipants(state, "gm").includes(gmActingId(state))
+    && Boolean(game.user?.isGM || state.gm.captainId && actorById(gmActingId(state))?.isOwner);
   const pair = state?.revealed?.find(r => Number(r.index) === Number(state.currentIndex));
   const actor = actorById(pair?.rangerActorId);
   if (!activeConflictParticipants(state).includes(pair?.rangerActorId)) return false;
@@ -345,7 +347,9 @@ function weaponDraftFor(actor, state, side) {
   if (!actor) return "";
   const all = weaponDrafts.get(state.id) ?? {};
   const weapons = availableConflictWeapons(actor, state, side);
-  const requested = all[actor.id] ?? state?.weaponIds?.[actor?.id] ?? "";
+  const requested = state?.stage === "equipment"
+    ? state.equipmentDrafts?.[actor.id] ?? state.weaponIds?.[actor.id] ?? ""
+    : all[actor.id] ?? state?.weaponIds?.[actor.id] ?? "";
   if (weapons.some(w => w.id === requested)) return requested;
   return "";
 }
@@ -388,7 +392,8 @@ async function openCustomConflictTool(actor, state, side) {
   if (!result.name) return ui.notifications.warn("Realm Guard: Give the Conflict Weapon / Tool a name.");
   const tool = { id: foundry.utils.randomID(), name: result.name, inventoryId: result.inventoryId || null, conflictTypes: [state.type], action: ACTIONS.includes(result.action) ? result.action : "any", effect: ["dice","success","none"].includes(result.effect) ? result.effect : "none", value: Math.max(-6, Math.min(6, Number(result.value ?? 0))), requirement: result.requirement, special: result.special, createdAt: Date.now(), temporaryConflictId: !actor.temporaryOpposition && result.permanent ? "" : state.id };
   await saveConflictTool(actor, tool);
-  const id = `tool:${tool.id}`; setWeaponDraft(state, actor.id, id);
+  const id = `tool:${tool.id}`;
+  if (state.stage !== "equipment") setWeaponDraft(state, actor.id, id);
   ui.notifications.info(`Realm Guard: ${tool.name} ${result.permanent ? "saved to" : "created for"} ${actor.name}.`);
   return id;
 }
@@ -444,39 +449,73 @@ function makeSideState() {
   };
 }
 
-function canAllocateDisposition(state, user = game.user) {
+function canAllocateDisposition(state, user = game.user, side = "ranger") {
+  if (side === "gm") return Boolean(user?.isGM);
   return Boolean(user?.isGM || state.ranger.participantIds.some(id => actorById(id)?.testUserPermission(user, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER)));
 }
-function individualDispositionHtml(state) {
-  if (state.ranger.participantIds.length < 2) return "";
-  const allocation = state.ranger.individualDisposition;
-  const rows = allocation ? state.ranger.participantIds.map(id=>`<span class="${Number(allocation[id]?.current)?"":"is-out"}">${esc(actorById(id)?.name??id)}: <b>${Number(allocation[id]?.current??0)}/${Number(allocation[id]?.start??0)}</b>${Number(allocation[id]?.current)?"":" · OUT"}</span>`).join("") : "<span>One shared team roll · distribute its points between the players.</span>";
-  const canEdit=canAllocateDisposition(state)&&!allocation&&state.ranger.disposition.rolled&&state.stage!=="complete"&&!state.rolls?.gm&&!state.rolls?.ranger;
-  return `<section class="rg-individual-disposition"><b>Player team Disposition</b>${rows}${dispositionAllocationPending(state)?"<strong>Distribute the team points before continuing.</strong>":""}${canEdit?'<button type="button" data-conflict-action="allocate-disposition">Distribute / adjust team points</button>':""}</section>`;
+function individualDispositionHtml(state, side = "ranger") {
+  const team = state[side];
+  const ids = team.participantIds ?? [];
+  if (ids.length < 2) return "";
+  const allocation = team.individualDisposition;
+  const label = side === "gm" ? "Opposition" : "Player";
+  const rows = allocation
+    ? ids.map(id => {
+      const row = allocation[id];
+      return `<span class="${row?.current ? "" : "is-out"}">${esc(actorById(id)?.name ?? id)}: <b>${row?.current ?? 0}/${row?.start ?? 0}</b>${row?.current ? "" : " · OUT"}</span>`;
+    }).join("")
+    : "<span>Divide the shared points between the participants.</span>";
+  const canEdit = canAllocateDisposition(state, game.user, side) && !allocation && team.disposition.rolled
+    && state.stage !== "complete" && !state.rolls?.gm && !state.rolls?.ranger;
+  return `<section class="rg-individual-disposition"><b>${label} team Disposition</b>${rows}${dispositionAllocationPending(state, side) ? "<strong>Distribute the team points before continuing.</strong>" : ""}${canEdit ? `<button type="button" data-conflict-action="allocate-disposition" data-side="${side}">Distribute / adjust team points</button>` : ""}</section>`;
 }
-async function editIndividualDisposition(state) {
-  if (state.ranger.individualDisposition || !canAllocateDisposition(state)||state.ranger.participantIds.length<2||!state.ranger.disposition.rolled||state.rolls?.gm||state.rolls?.ranger) return;
-  const total=state.ranger.disposition,allocation=state.ranger.individualDisposition??{},initial=!state.ranger.individualDisposition;
-  const result=await foundry.applications.api.DialogV2.wait({window:{title:"Distribute the player's team Disposition",resizable:true},position:{width:560},modal:false,rejectClose:false,
-    content:`<div class="rg-disposition-allocation"><p>The player team rolls once. Divide its ${total.current} points between the participants. GM or players may submit the distribution; the totals must match.</p>${state.ranger.participantIds.map(id=>`<fieldset><legend>${esc(actorById(id)?.name??id)}</legend>${initial?"":`<label>Starting<input name="start_${id}" type="number" min="0" step="1" value="${Number(allocation[id]?.start??0)}"></label>`}<label>${initial?"Points":"Current"}<input name="current_${id}" type="number" min="0" step="1" value="${Number(allocation[id]?.current??0)}"></label></fieldset>`).join("")}<p data-allocation-total role="status"></p></div>`,
-    render:(_event,dialog)=>{const root=dialog.element?.querySelector('.rg-disposition-allocation');if(!root)return;const update=()=>{const assigned=[...root.querySelectorAll('[name^="current_"]')].reduce((n,input)=>n+Number(input.value||0),0);root.querySelector('[data-allocation-total]').textContent=`Assigned ${assigned} / ${total.current} points`;};root.addEventListener('input',update);update();},
-    buttons:[{action:'save',label:'Apply Distribution',default:true,callback:(_e,button)=>Object.fromEntries(state.ranger.participantIds.map(id=>{const current=Number(button.form.elements[`current_${id}`].value);return [id,{start:initial?current:Number(button.form.elements[`start_${id}`].value),current}];}))},{action:'cancel',label:'Cancel',callback:()=>null}]
+async function editIndividualDisposition(state, side = "ranger") {
+  const team = state[side];
+  const ids = team.participantIds ?? [];
+  const total = team.disposition;
+  if (team.individualDisposition || !canAllocateDisposition(state, game.user, side) || ids.length < 2 || !total.rolled || state.rolls?.gm || state.rolls?.ranger) return;
+  const result = await foundry.applications.api.DialogV2.wait({
+    window: { title: side === "gm" ? "Distribute Opposition Disposition" : "Distribute the player's team Disposition", resizable: true },
+    position: { width: 560 }, modal: false, rejectClose: false,
+    content: `<div class="rg-disposition-allocation"><p>Divide the team's ${total.current} points between the participants.</p>${ids.map(id => `<fieldset><legend>${esc(actorById(id)?.name ?? id)}</legend><label>Points<input name="current_${id}" type="number" min="0" step="1" value="0"></label></fieldset>`).join("")}<p data-allocation-total role="status"></p></div>`,
+    render: (_event, dialog) => {
+      const root = dialog.element?.querySelector(".rg-disposition-allocation");
+      if (!root) return;
+      const update = () => {
+        const assigned = [...root.querySelectorAll('[name^="current_"]')].reduce((n, input) => n + Number(input.value || 0), 0);
+        root.querySelector("[data-allocation-total]").textContent = `Assigned ${assigned} / ${total.current} points`;
+      };
+      root.addEventListener("input", update);
+      update();
+    },
+    buttons: [
+      { action: "save", label: "Apply Distribution", default: true, callback: (_event, button) => Object.fromEntries(ids.map(id => {
+        const current = Number(button.form.elements[`current_${id}`].value);
+        return [id, { start: current, current }];
+      })) },
+      { action: "cancel", label: "Cancel", callback: () => null }
+    ]
   });
   if (!result) return;
-  if (!validateDispositionAllocation(state,result)) return ui.notifications.warn("The whole, non-negative point values must match both team totals. No extra points may be created.");
-  const payload={allocation:result,start:total.start,current:total.current,exchange:state.exchange,revision:Number(state.allocationRevision??0)};
-  if(isPrimaryConflictGm())return applyDispositionAllocation(payload,state,game.user);
-  game.socket.emit(SOCKET_CHANNEL,{type:"conflict-intent",intent:"submitAllocation",conflictId:state.id,senderId:game.user.id,payload});
+  if (!validateDispositionAllocation(state, result, side)) return ui.notifications.warn("The whole, non-negative point values must match the team total.");
+  const payload = { side, allocation: result, start: total.start, current: total.current, exchange: state.exchange, revision: Number(state.allocationRevision ?? 0) };
+  if (isPrimaryConflictGm()) return applyDispositionAllocation(payload, state, game.user);
+  game.socket.emit(SOCKET_CHANNEL, { type: "conflict-intent", intent: "submitAllocation", conflictId: state.id, senderId: game.user.id, payload });
 }
 async function applyDispositionAllocation(payload,state,sender) {
   return serializeConflictWrite(async()=>{
-    const latest=currentState();if(!game.user?.isGM||latest?.id!==state.id||!canAllocateDisposition(latest,sender)||latest.stage==="complete"||latest.ranger.participantIds.length<2||latest.rolls?.gm||latest.rolls?.ranger)return;
-    if(latest.ranger.individualDisposition && latest.stage!=="allocation") return;
-    const total=latest.ranger.disposition;
-    if(!total.rolled||payload.start!==total.start||payload.current!==total.current||payload.exchange!==latest.exchange||payload.revision!==Number(latest.allocationRevision??0)||!validateDispositionAllocation(latest,payload.allocation))return ui.notifications.warn("Conflict points changed. Open the distribution again.");
-    const next=clone(latest);next.ranger.individualDisposition=payload.allocation;next.allocationRevision=Number(next.allocationRevision??0)+1;
-    if(next.stage==="allocation")next.stage=next.equipmentRequired?"equipment":"gmPlan";
-    next.log.push(`${sender?.isGM?"GM":"Player team"} distributed the shared Disposition.`);await setPublicState(next);
+    const side = payload?.side ?? "ranger";
+    if (!["ranger", "gm"].includes(side)) return;
+    const latest = currentState();
+    const team = latest?.[side];
+    if (!game.user?.isGM || latest?.id !== state.id || !canAllocateDisposition(latest, sender, side) || latest.stage === "complete"
+      || (team.participantIds?.length ?? 0) < 2 || latest.rolls?.gm || latest.rolls?.ranger) return;
+    if(team.individualDisposition && latest.stage!=="allocation") return;
+    const total=team.disposition;
+    if(!total.rolled||payload.start!==total.start||payload.current!==total.current||payload.exchange!==latest.exchange||payload.revision!==Number(latest.allocationRevision??0)||!validateDispositionAllocation(latest,payload.allocation,side))return ui.notifications.warn("Conflict points changed. Open the distribution again.");
+    const next=clone(latest);next[side].individualDisposition=payload.allocation;next.allocationRevision=Number(next.allocationRevision??0)+1;
+    if(next.stage==="allocation")next.stage=afterDispositionStage(next);
+    next.log.push(`${side === "gm" ? "Opposition" : "Player team"} distributed its shared Disposition.`);await setPublicState(next);
   });
 }
 function afterDispositionStage(state) {
@@ -575,7 +614,7 @@ async function startConflictDialog() {
     id, active: true, name: result.name, type: result.type, stage: "goals", exchange: 1, currentIndex: 0,
     createdBy: game.user.id, createdAt: Date.now(), otherBaseKey: result.otherBaseKey || "health",
     ranger: { participantIds: result.participantIds, captainId: result.captainId, goal: "", goalReady: false, ...makeSideState() },
-    gm: { captainId: result.oppositionCaptainId ?? null, actorId: opponentIds[0], participantIds: opponentIds, temporaryOpponents, temporaryOpposition, goal: "", goalReady: false, ...makeSideState() },
+    gm: { captainId: result.oppositionCaptainId ?? null, actorId: opponentIds[0], participantIds: opponentIds, dispositionAllocationRequired: opponentIds.length > 1, temporaryOpponents, temporaryOpposition, goal: "", goalReady: false, ...makeSideState() },
     locks: { gm: false, ranger: false },
     revealed: [], rolls: { gm: null, ranger: null },
     effects: { ranger: { nextDice: 0, disabledGearIds: [], swordActions: {} }, gm: { nextDice: 0, disabledGearIds: [], swordActions: {} } },
@@ -603,11 +642,36 @@ function dispositionBar(side, data) {
   return `<div class="rg-disposition rg-disposition-${side}" ${game.user?.isGM ? `role="button" tabindex="0" data-edit-disposition="${side}" title="GM: correct Disposition"` : ""}><div class="rg-disposition-head"><b>${side === "gm" ? "GM / Opposition" : "Rangers"}</b><strong>${data?.rolled ? `${current} / ${start}` : "Not rolled"}</strong></div><div class="rg-disposition-track"><span style="width:${pct}%"></span></div></div>`;
 }
 
+function ownsConflictPlans(state) {
+  const keeper = state.planKeeper;
+  return !keeper || (keeper.userId === game.user?.id && keeper.clientId === dispositionClientId());
+}
+function storedConflictPlans(state) {
+  const saved = privateState();
+  const cached = lockedPlanCache.get(state.id);
+  const matches = data => data?.conflictId === state.id && (data.exchange == null || data.exchange === state.exchange)
+    && (data.planningRevision == null ? !state.planKeeper : data.planningRevision === Number(state.planningRevision ?? 0));
+  if (matches(saved)) return saved;
+  return matches(cached) ? cached : {};
+}
+async function saveConflictPlan(state, side, plan) {
+  const key = side === "gm" ? "gmPlan" : "rangerPlan";
+  const old = storedConflictPlans(state);
+  const plans = { conflictId: state.id, exchange: state.exchange, planningRevision: Number(state.planningRevision ?? 0), gmPlan: old.gmPlan ?? [], rangerPlan: old.rangerPlan ?? [], [key]: plan };
+  await setPrivateState({ ...privateState(), ...plans });
+  lockedPlanCache.set(state.id, clone(plans));
+}
+function conflictPlanIntent(intent, state, payload = {}) {
+  game.socket.emit(SOCKET_CHANNEL, {
+    type: "conflict-intent", intent, conflictId: state.id, senderId: game.user.id,
+    payload: { ...payload, exchange: state.exchange, revision: Number(state.planningRevision ?? 0), actionIndex: state.currentIndex }
+  });
+}
 function planFor(side, state) {
   const stored = draftPlans.get(state.id);
   const draft = stored?.exchange === Number(state.exchange) && stored?.revision === Number(state.planningRevision ?? 0) ? stored[side] : null;
   if (Array.isArray(draft) && draft.length) return draft;
-  const privateData = privateState();
+  const privateData = game.user?.isGM && ownsConflictPlans(state) ? storedConflictPlans(state) : {};
   if (game.user?.isGM) return side === "gm" ? (privateData.gmPlan ?? []) : (privateData.rangerPlan ?? []);
   return [];
 }
@@ -663,9 +727,9 @@ function planSlotHtml(side, state, index, planEntry, { editable = false } = {}) 
     return `<div class="rg-plan-slot editable is-empty" data-plan-slot="${index}"><span class="rg-plan-no">${index + 1}</span><div class="rg-plan-empty-state"><i class="fa-regular fa-square-plus"></i><b>Choose an Action</b><span>Pick Attack, Defend, Feint or Maneuver above.</span></div></div>`;
   }
 
-  const actorId = side === "ranger" ? (planEntry?.actorId || (activeConflictParticipants(state).length === 1 ? activeConflictParticipants(state)[0] : "")) : (planEntry?.actorId || (gmParticipants(state).length === 1 ? gmParticipants(state)[0] : ""));
+  const actorId = side === "ranger" ? (planEntry?.actorId || (activeConflictParticipants(state).length === 1 ? activeConflictParticipants(state)[0] : "")) : (planEntry?.actorId || (activeConflictParticipants(state, "gm").length === 1 ? activeConflictParticipants(state, "gm")[0] : ""));
   const actor = actorById(actorId);
-  const ids = side === "ranger" ? activeConflictParticipants(state) : gmParticipants(state);
+  const ids = activeConflictParticipants(state, side);
   const actorSelect = ids.length === 1 ? `<div class="rg-plan-field"><span>Acting participant</span><b>${esc(actorById(ids[0])?.name ?? ids[0])}</b></div>` : `<label class="rg-plan-field"><span>Acting participant</span><select class="rg-plan-actor" data-plan-actor="${index}" data-plan-side="${side}"><option value="" ${!actorId ? "selected" : ""}>Choose participant…</option>${ids.map(id => `<option value="${id}" ${actorId === id ? "selected" : ""}>${esc(actorById(id)?.name ?? id)}</option>`).join("")}</select></label>`;
   const defaultWeaponId = weaponDraftFor(actor, state, side);
   const canCreate = actor && (game.user?.isGM || actor.isOwner);
@@ -813,10 +877,10 @@ function controlsHtml(state) {
     return `<div class="rg-conflict-controls"><button class="rg-conflict-primary gm" data-conflict-action="lock-plan" data-side="gm" data-rg-help="Lock the GM’s three hidden Actions. Once locked, the GM plan is ready and the Ranger side can finish planning." data-rg-help-title="Lock GM Plan"><i class="fa-solid fa-lock"></i> Lock GM Cards</button></div>`;
   }
   if (state.stage === "rangerPlan") {
-    if (game.user?.isGM || !canCaptainControl(state)) return `<div class="rg-conflict-controls waiting"><i class="fa-solid fa-user-shield"></i> Conflict Captain is choosing and assigning three hidden cards…</div>`;
+    if (game.user?.isGM || !canCaptainControl(state)) return `<div class="rg-conflict-controls waiting"><i class="fa-solid fa-user-shield"></i> Conflict Captain is choosing and assigning three hidden cards…${game.user?.isGM && state.currentIndex === 0 && !state.revealed?.length ? ' <button type="button" data-conflict-action="restart-planning">Restart card planning…</button>' : ""}</div>`;
     return `<div class="rg-conflict-controls"><button class="rg-conflict-primary ranger" data-conflict-action="lock-plan" data-side="ranger" data-rg-help="Lock the Rangers’ three hidden Actions. The GM flips one Action at a time when both sides are ready." data-rg-help-title="Lock Ranger Plan"><i class="fa-solid fa-lock"></i> Lock Ranger Cards</button></div>`;
   }
-  if (state.stage === "ready" && game.user?.isGM) return `<div class="rg-conflict-controls"><button type="button" class="rg-conflict-primary gm" data-conflict-action="reveal"><i class="fa-solid fa-clone"></i> Flip Action ${state.currentIndex + 1}</button><span>Both plans are locked. Later cards stay hidden.</span></div>`;
+  if (state.stage === "ready" && game.user?.isGM) return `<div class="rg-conflict-controls"><button type="button" class="rg-conflict-primary gm" data-conflict-action="reveal" ${ownsConflictPlans(state) ? "" : "disabled"}><i class="fa-solid fa-clone"></i> Flip Action ${state.currentIndex + 1}</button><span>${ownsConflictPlans(state) ? "Both plans are locked. Later cards stay hidden." : "Flip in the GM browser that locked the cards."}</span>${!state.currentIndex && !state.revealed?.length ? '<button type="button" data-conflict-action="restart-planning">Restart card planning…</button>' : ""}</div>`;
   if (state.stage === "ready") return `<div class="rg-conflict-controls waiting"><i class="fa-solid fa-lock"></i> Plans locked · waiting for the GM to flip Action ${state.currentIndex + 1}.</div>`;
   return "";
 }
@@ -848,9 +912,9 @@ function renderConflictWindow(state = currentState(), { force = false } = {}) {
       <details class="rg-conflict-overview" data-view-key="goals" ${state.stage === "goals" ? "open" : ""}><summary>Goals & stakes</summary><div class="rg-conflict-goals"><article class="gm"><b>${esc(gmActor?.name ?? "Opposition")}</b><span>GM GOAL</span><p>${esc(state.gm.goal || "No goal entered")}</p></article><div class="rg-conflict-emblem"><i class="fa-solid fa-khanda"></i></div><article class="ranger"><b>Rangers · Captain ${esc(captain?.name ?? "—")}</b><span>RANGER GOAL</span><p>${esc(state.ranger.goal || "No goal entered")}</p></article></div></details>
       <div class="rg-disposition-grid">${dispositionBar("gm", state.gm.disposition)}${dispositionBar("ranger", state.ranger.disposition)}</div>
       <details class="rg-conflict-instructions" data-view-key="guidance"><summary>Current step · instructions</summary>${conflictGuidanceHtml(state)}</details>
-      ${state.stage !== "allocation" && state.ranger.participantIds.length > 1 ? `<details class="rg-conflict-overview" data-view-key="allocation" ${dispositionAllocationPending(state) ? "open" : ""}><summary>Individual Disposition · team distribution</summary>${individualDispositionHtml(state)}</details>` : ""}${skillOverrideHtml(state)}${conflictCorrectionHtml(state)}
+      ${state.stage !== "allocation" && (state.ranger.participantIds.length > 1 || gmParticipants(state).length > 1) ? `<details class="rg-conflict-overview" data-view-key="allocation" ${dispositionAllocationPending(state) ? "open" : ""}><summary>Individual Disposition · team distribution</summary>${individualDispositionHtml(state)}${individualDispositionHtml(state, "gm")}</details>` : ""}${skillOverrideHtml(state)}${conflictCorrectionHtml(state)}
       ${(state.stage === "gmPlan" || state.stage === "rangerPlan") ? conflictActionGuideHtml() : ""}
-      ${state.stage === "allocation" ? `<section class="rg-disposition-allocation"><h3>Distribute the team points</h3>${individualDispositionHtml(state)}</section>` : state.stage === "equipment" ? equipmentHtml(state) : planningHtml(state, gmEditable, rangerEditable)}
+      ${state.stage === "allocation" ? `<section class="rg-disposition-allocation"><h3>Distribute the team points</h3>${individualDispositionHtml(state)}${individualDispositionHtml(state, "gm")}</section>` : state.stage === "equipment" ? equipmentHtml(state) : planningHtml(state, gmEditable, rangerEditable)}
       ${controlsHtml(state)}${currentActionHtml(state)}${maneuverHtml(state)}${compromiseHtml(state)}${conflictHistoryHtml(state)}
       ${canBackConflict(state) ? `<div class="rg-conflict-admin"><button type="button" data-conflict-action="back" ${!state.stepRevision ? "disabled" : ""}>Back · undo previous step</button>${game.user.isGM && state.stage!=='complete' ? '<button type="button" data-conflict-action="abort"><i class="fa-solid fa-ban"></i> Abort Conflict</button>' : ''}</div>` : ""}
       ${state.stage === "complete" ? `<div class="rg-conflict-complete-close"><h3>Conflict Complete</h3><p>The conflict is finished. You can close this window.</p><button type="button" data-conflict-action="dismiss">Close conflict window</button></div>${game.user.isGM ? '<div class="rg-conflict-controls"><button data-conflict-action="reopen">Reopen Conflict · correct an accidental finish</button><button data-conflict-action="new-conflict">Start New Conflict</button></div>' : ''}` : ""}
@@ -875,7 +939,7 @@ function bindWindowEvents(root, state) {
     const index = plan.findIndex(entry => !entry?.action);
     const slot = index >= 0 ? index : (plan.length < 3 ? plan.length : -1);
     if (slot < 0) return ui.notifications.warn("Realm Guard: Clear a plan slot before choosing another card.");
-    const actorId = side === "ranger" ? (plan[slot]?.actorId || (activeConflictParticipants(state).length === 1 ? activeConflictParticipants(state)[0] : "")) : (gmParticipants(state).length === 1 ? gmParticipants(state)[0] : "");
+    const actorId = side === "ranger" ? (plan[slot]?.actorId || (activeConflictParticipants(state).length === 1 ? activeConflictParticipants(state)[0] : "")) : (activeConflictParticipants(state, "gm").length === 1 ? activeConflictParticipants(state, "gm")[0] : "");
     const actor = actorById(actorId);
     plan[slot] = { action: button.dataset.actionCard, actorId, weaponId: plan[slot]?.weaponId ?? weaponDraftFor(actor, state, side) };
     setDraft(side, state, plan);
@@ -897,13 +961,19 @@ function bindWindowEvents(root, state) {
     const actorId = select.dataset.conflictWeaponActor;
     const side = select.dataset.side || (state.stage === "gmPlan" ? "gm" : "ranger");
     const actor = actorById(actorId);
+    if (state.stage === "equipment") return void requestEquipmentChange("draftEquipment", state, side, { actorId, weaponId: select.value });
     setWeaponDraft(state, actorId, validateWeaponId(actor, state, side, select.value));
     renderConflictWindow(state, { force: true });
   }));
   root.querySelectorAll("[data-conflict-custom-tool-actor]").forEach(button => button.addEventListener("click", async event => {
     event.preventDefault();
     const actor = actorById(button.dataset.conflictCustomToolActor); if (!actor) return;
-    await openCustomConflictTool(actor, state, button.dataset.side || "ranger");
+    const side = button.dataset.side || "ranger";
+    const toolId = await openCustomConflictTool(actor, state, side);
+    if (state.stage === "equipment") {
+      if (toolId) await requestEquipmentChange("draftEquipment", state, side, { actorId: actor.id, weaponId: toolId });
+      return;
+    }
     renderConflictWindow(state, { force: true });
   }));
   root.querySelectorAll("[data-conflict-action]").forEach(button => {
@@ -950,7 +1020,7 @@ async function handleWindowAction(action, side, state) {
     return gmResolveCurrentPair(latest);
   });
   if (action === "reassign-ranger") return reassignExhaustedRanger(state);
-  if (action === "allocate-disposition") return editIndividualDisposition(state);
+  if (action === "allocate-disposition") return editIndividualDisposition(state, side);
   if (action === "skill-override") return editConflictSkillOverride(side, state);
   if (action === "reopen") return reopenConflict(state);
   if (action === "new-conflict" && game.user?.isGM && state.stage === "complete") {
@@ -961,6 +1031,7 @@ async function handleWindowAction(action, side, state) {
   if (action === "disposition") return rollDisposition(side, state);
   if (action === "lock-plan") return lockPlan(side, state);
   if (action === "reveal") return revealCurrentAction(state);
+  if (action === "restart-planning") return restartUnrevealedPlanning(state);
   if (action === "roll") return rollCurrentAction(side, state);
   if (action === "story-modifier") return editStoryModifier(side, state);
   if (action === "resolve-tie") return gmResolveCurrentPair(state);
@@ -1038,13 +1109,8 @@ async function lockPlan(side, state) {
     const gmWeaponIds = Object.fromEntries(gmParticipants(state).map(id => [id, validateWeaponId(actorById(id), state, "gm", weaponDraftFor(actorById(id), state, "gm"))]));
     if (gmParticipants(state).length > 1 && plan.some(entry => !entry.actorId)) return ui.notifications.warn("Assign each card to an opposition participant.");
     const gmActionPlan = plan.map(x => ({ action: x.action, actorId: x.actorId || state.gm.actorId }));
-    if (gmActionPlan.some(entry => !gmParticipants(state).includes(entry.actorId))) return;
-    const p = privateState(); p.conflictId = state.id; p.gmPlan = applyExchangeToolScope(gmActionPlan, gmWeaponIds); await setPrivateState(p);
-    lockedPlanCache.set(state.id, { ...(lockedPlanCache.get(state.id) ?? {}), gmPlan: clone(p.gmPlan) });
-    const next = clone(state);
-    next.weaponIds = { ...(next.weaponIds ?? {}), ...gmWeaponIds };
-    next.locks.gm = true; next.stage = "rangerPlan"; next.log.push(`Exchange ${next.exchange}: GM cards locked.`); await setPublicState(next);
-    return;
+    if (gmActionPlan.some(entry => !activeConflictParticipants(state, "gm").includes(entry.actorId))) return;
+    return commitOppositionPlan(state, gmActionPlan, gmWeaponIds);
   }
   if (!canCaptainControl(state) || state.stage !== "rangerPlan") return;
   const validated = validateRangerSequence(plan, activeConflictParticipants(state), state.actionCounts, state.lastRangerActorId);
@@ -1054,13 +1120,11 @@ async function lockPlan(side, state) {
     return [actorId, validateWeaponId(actor, state, "ranger", weaponDraftFor(actor, state, "ranger"))];
   }));
   const validatedPlan = applyExchangeToolScope(plan, rangerWeaponIds);
-  if (game.user?.isGM) {
-    const p = privateState(); p.conflictId = state.id; p.rangerPlan = validatedPlan; await setPrivateState(p);
-    lockedPlanCache.set(state.id, { ...(lockedPlanCache.get(state.id) ?? {}), rangerPlan: clone(validatedPlan) });
+  if (game.user?.isGM && ownsConflictPlans(state)) {
+    await saveConflictPlan(state, "ranger", validatedPlan);
     const next = clone(state); next.weaponIds = { ...(next.weaponIds ?? {}), ...rangerWeaponIds }; next.locks.ranger = true; next.stage = "ready"; next.pendingActionCounts = validated.counts; next.pendingLastRangerActorId = validated.lastActorId; next.log.push(`Exchange ${next.exchange}: Ranger cards locked.`); await setPublicState(next);
   } else {
-    game.socket.emit(SOCKET_CHANNEL, { type: "conflict-intent", intent: "submitRangerPlan", conflictId: state.id, senderId: game.user.id, payload: { plan: validatedPlan, weaponIds: rangerWeaponIds } });
-    ui.notifications.info("Realm Guard: Ranger action cards sent to the GM and locked.");
+    conflictPlanIntent("submitRangerPlan", state, { plan: validatedPlan, weaponIds: rangerWeaponIds });
   }
 }
 
@@ -1068,8 +1132,9 @@ async function gmHandleRangerPlan(message, state) {
   if (dispositionAllocationPending(state)) return;
   const captain = actorById(state.ranger.captainId);
   const sender = game.users.get(message.senderId);
-  if (!sender || !captain?.testUserPermission(sender, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER)) return;
-  if (state.stage !== "rangerPlan" || state.id !== message.conflictId) return;
+  if (!sender || (!sender.isGM && !captain?.testUserPermission(sender, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER))) return;
+  if (!ownsConflictPlans(state) || state.stage !== "rangerPlan" || state.id !== message.conflictId) return;
+  if (state.planKeeper && (message.payload?.exchange !== state.exchange || message.payload?.revision !== Number(state.planningRevision ?? 0))) return;
   const plan = Array.isArray(message.payload?.plan) ? message.payload.plan.slice(0, 3) : [];
   if (plan.length !== 3 || plan.some(entry => !ACTIONS.includes(entry?.action))) return;
   const validated = validateRangerSequence(plan, activeConflictParticipants(state), state.actionCounts, state.lastRangerActorId);
@@ -1079,8 +1144,7 @@ async function gmHandleRangerPlan(message, state) {
     return [actorId, validateWeaponId(actor, state, "ranger", message.payload?.weaponIds?.[actorId] ?? "")];
   }));
   const validatedPlan = applyExchangeToolScope(plan, weaponIds);
-  const p = privateState(); p.conflictId = state.id; p.rangerPlan = validatedPlan; await setPrivateState(p);
-  lockedPlanCache.set(state.id, { ...(lockedPlanCache.get(state.id) ?? {}), rangerPlan: clone(validatedPlan) });
+  await saveConflictPlan(state, "ranger", validatedPlan);
   const next = clone(state); next.weaponIds = { ...(next.weaponIds ?? {}), ...weaponIds }; next.locks.ranger = true; next.stage = "ready"; next.pendingActionCounts = validated.counts; next.pendingLastRangerActorId = validated.lastActorId; next.log.push(`Exchange ${next.exchange}: Ranger cards locked.`); await setPublicState(next);
 }
 
@@ -1186,7 +1250,7 @@ async function editStoryModifier(side,state){
 
 async function openPoolDialog({ actor, title, choices, temporaryDice = 0, gear = null, participants = [], side = "ranger", state = null, maxHelpers = null, allowTapNature = true, baseAbilityHint = "will", allowSwordChoice = false, action = "" }) {
   if (side === "ranger" && state) participants = participants.filter(id => activeConflictParticipants(state).includes(id));
-  if (side === "gm" && state) participants = gmParticipants(state);
+  if (side === "gm" && state) participants = activeConflictParticipants(state, "gm");
   if (!choices.length) return null;
   let source = choices[0];
   if (side === "ranger" || choices.length > 1) {
@@ -1208,7 +1272,7 @@ async function executeActorPool({ actor, source, modifier = 0, extra = 0, person
   if (!claimActorRoll(actor)) return ui.notifications.warn("Realm Guard: Finish the pending chat choices for this character first.");
   try {
   const liveState = currentState();
-  const helperParticipants = liveState && gmParticipants(liveState).includes(actor.id) ? gmParticipants(liveState) : activeConflictParticipants(liveState);
+  const helperParticipants = liveState && gmParticipants(liveState).includes(actor.id) ? activeConflictParticipants(liveState, "gm") : activeConflictParticipants(liveState);
   if (contextKey && liveState?.id === contextKey && ((liveState.stage !== "disposition" && dispositionAllocationPending(liveState)) || (liveState.ranger.participantIds.includes(actor.id) && !activeConflictParticipants(liveState).includes(actor.id)) || [...helperIds, ...helperEntries.map(entry => entry.actorId)].some(id => !helperParticipants.includes(id)))) return ui.notifications.warn("Realm Guard: Disposition changed; refresh the acting Ranger and Help choices.");
   const personaDice = Math.max(0, Math.min(3, Math.trunc(Number(persona ?? 0))));
   const isNature = source.id === "@nature" || source.kind === "ability";
@@ -1436,14 +1500,61 @@ async function gmApplyDispositionNow(payload, state) {
   await postStartingDispositionChat(next, payload);
 }
 
+async function restartUnrevealedPlanning(state) {
+  if (!game.user?.isGM || !["rangerPlan", "ready"].includes(state.stage) || state.currentIndex || state.revealed?.length) return;
+  const confirmed = await foundry.applications.api.DialogV2.confirm({
+    window: { title: "Restart card planning?" },
+    content: "<p>Use this if the GM browser that locked the cards is unavailable. Both sides will choose their cards again. Goals, Disposition and equipment are kept.</p>",
+    modal: false
+  });
+  if (!confirmed) return;
+  return serializeConflictWrite(async () => {
+    const latest = currentState();
+    if (latest?.id !== state.id || latest.stateRevision !== state.stateRevision) return;
+    const next = clone(latest);
+    delete next.planKeeper;
+    next.stage = "gmPlan";
+    next.locks = { gm: false, ranger: false };
+    next.planningRevision = Number(next.planningRevision ?? 0) + 1;
+    next.pendingActionCounts = null;
+    next.pendingLastRangerActorId = null;
+    draftPlans.delete(next.id);
+    lockedPlanCache.delete(next.id);
+    await setPrivateState({ ...privateState(), conflictId: next.id, exchange: next.exchange, gmPlan: [], rangerPlan: [] });
+    await setPublicState(next);
+  });
+}
+
 async function revealCurrentAction(state) {
   if (!game.user?.isGM || state.stage !== "ready") return;
+  if (!ownsConflictPlans(state)) return;
+  return serializeConflictWrite(async () => {
+    const latest = currentState();
+    if (latest?.id !== state.id || latest.stage !== "ready" || latest.exchange !== state.exchange
+      || latest.currentIndex !== state.currentIndex || latest.planningRevision !== state.planningRevision) return;
+    return revealConflictActionNow(latest);
+  });
+}
+async function revealConflictActionNow(state) {
   if (dispositionAllocationPending(state)) return;
-  const p = privateState();
-  const cached = lockedPlanCache.get(state.id) ?? {};
-  const gmPlan = Array.isArray(p.gmPlan) && p.gmPlan.length === 3 ? p.gmPlan : cached.gmPlan;
-  const rangerPlan = Array.isArray(p.rangerPlan) && p.rangerPlan.length === 3 ? p.rangerPlan : cached.rangerPlan;
-  const gmEntry = gmPlan?.[state.currentIndex]; let rangerEntry = rangerPlan?.[state.currentIndex];
+  const { gmPlan, rangerPlan } = storedConflictPlans(state);
+  let gmEntry = gmPlan?.[state.currentIndex];
+  let rangerEntry = rangerPlan?.[state.currentIndex];
+  const activeOpponents = activeConflictParticipants(state, "gm");
+  if (gmEntry && !activeOpponents.includes(gmEntry.actorId || state.gm.actorId)) {
+    const replacement = activeOpponents.length === 1 ? activeOpponents[0] : await foundry.applications.api.DialogV2.wait({
+      window: { title: "Assign active Opposition participant" },
+      content: `<select name="actorId">${activeOpponents.map(id => `<option value="${id}">${esc(actorById(id)?.name ?? id)}</option>`).join("")}</select>`,
+      rejectClose: false, buttons: [
+        { action: "assign", label: "Assign", callback: (_event, button) => button.form.elements.actorId.value },
+        { action: "cancel", label: "Cancel", callback: () => null }
+      ]
+    });
+    if (!activeOpponents.includes(replacement)) return;
+    gmEntry = { ...gmEntry, actorId: replacement, weaponId: weaponDraftFor(actorById(replacement), state, "gm") };
+    gmPlan[state.currentIndex] = gmEntry;
+    await saveConflictPlan(state, "gm", gmPlan);
+  }
   const activeIds = activeConflictParticipants(state);
   const previousActor = state.revealed?.find(row => Number(row.index) === Number(state.currentIndex) - 1)?.rangerActorId ?? state.lastRangerActorId;
   if (rangerEntry && (!activeIds.includes(rangerEntry.actorId) || activeIds.length > 1 && rangerEntry.actorId === previousActor)) {
@@ -1451,12 +1562,11 @@ async function revealCurrentAction(state) {
     const replacement = ids.length === 1 ? ids[0] : await foundry.applications.api.DialogV2.wait({ window: { title: "Assign active acting Ranger", resizable: true }, content: `<p>The active team changed. Assign this card to a remaining Ranger without taking two actions in a row.</p><select name="actorId">${ids.map(id => `<option value="${id}">${esc(actorById(id)?.name ?? id)}</option>`).join("")}</select>`, modal: false, rejectClose: false, buttons: [{ action: "assign", label: "Assign Ranger", callback: (_e,b) => b.form.elements.actorId.value }, { action: "cancel", label: "Cancel", callback: () => null }] });
     if (!replacement || !ids.includes(replacement)) return;
     rangerEntry = { ...rangerEntry, actorId: replacement, weaponId: weaponDraftFor(actorById(replacement), state, "ranger") };
-    rangerPlan[state.currentIndex] = rangerEntry; p.rangerPlan = rangerPlan; await setPrivateState(p);
+    rangerPlan[state.currentIndex] = rangerEntry;
+    await saveConflictPlan(state, "ranger", rangerPlan);
   }
   if (!gmEntry?.action || !rangerEntry?.action) {
-    ui.notifications.error("Realm Guard: Hidden Conflict plan data could not be recovered. The exchange was safely returned to planning instead of getting stuck.");
-    const reset = clone(state); reset.stage = "gmPlan"; reset.currentIndex = 0; reset.locks = { gm: false, ranger: false }; reset.revealed = []; reset.rolls = { gm: null, ranger: null }; reset.log.push(`Exchange ${reset.exchange}: hidden plan recovery failed; planning reset.`);
-    await setPrivateState({ conflictId: state.id, gmPlan: [], rangerPlan: [] }); lockedPlanCache.set(state.id, { gmPlan: [], rangerPlan: [] }); await setPublicState(reset);
+    ui.notifications.warn("Realm Guard: This GM client could not load both locked plans. Reopen the Conflict in the GM browser that locked the cards, or use Back to restore an earlier step.");
     return;
   }
   const gmActor = actorById(gmEntry.actorId || state.gm.actorId); const rangerActor = actorById(rangerEntry.actorId);
@@ -1503,7 +1613,7 @@ async function rollCurrentAction(side, state) {
   if (!roll) return;
   roll.lockSwordAction = dialog.lockSword ? action : "";
   const message = { side, roll, exchange: state.exchange, actionIndex: state.currentIndex };
-  if (game.user?.isGM) await gmApplyActionRoll(message, state);
+  if (game.user?.isGM && ownsConflictPlans(state)) await gmApplyActionRoll(message, state);
   else game.socket.emit(SOCKET_CHANNEL, { type: "conflict-intent", intent: "submitActionRoll", conflictId: state.id, senderId: game.user.id, payload: message });
 }
 
@@ -1523,7 +1633,9 @@ async function gmApplyActionRollNow(payload, state, sender = null) {
   if (sender && side === "gm" && !sender.isGM && (!state.gm.captainId || !actorById(gmActingId(state))?.testUserPermission(sender,CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER))) return;
   if (payload.roll?.actorId !== (side === "gm" ? gmActingId(state) : pair.rangerActorId)) return;
   if (dispositionAllocationPending(state)) return;
-  if (side === "ranger" && (!activeConflictParticipants(state).includes(pair.rangerActorId) || (payload.roll?.helperIds ?? []).some(id => !activeConflictParticipants(state).includes(id)))) return;
+  const actorId = side === "gm" ? gmActingId(state) : pair.rangerActorId;
+  const activeIds = activeConflictParticipants(state, side);
+  if (!activeIds.includes(actorId) || (payload.roll?.helperIds ?? []).some(id => !activeIds.includes(id))) return;
   if (side === "ranger" && sender) {
     const actor = actorById(pair.rangerActorId); if (!actor?.testUserPermission(sender, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER)) return;
   }
@@ -1847,6 +1959,7 @@ async function gmResolveCurrentPair(state) {
   applyAction("ranger", pair.rangerAction, rangerMode, rPassed, rMargin, rr);
 
   reconcileDisposition(next.ranger, pair.rangerActorId);
+  reconcileDisposition(next.gm, pair.gmActorId || next.gm.actorId);
   if(!resolvedAutomaticTie?.noEffect){await recordConflictLearning(next, gmRoll, gmPassed, gmMode === "versus");
   await recordConflictLearning(next, rr, rPassed, rangerMode === "versus");}
   const taxKey = `${next.exchange}:${next.currentIndex}`;
@@ -1911,7 +2024,7 @@ async function chooseManeuver(choice, state) {
   const pending = state.pendingManeuver; if (!pending || state.stage !== "maneuver") return;
   const side = pending.side; const actor = side === "gm" ? actorById(gmActingId(state)) : actorById(currentPair(state)?.rangerActorId);
   if (!(side === "gm" ? (game.user?.isGM || state.gm.captainId && actor?.isOwner) : (game.user?.isGM || actor?.isOwner))) return;
-  if (!game.user?.isGM) {
+  if (!game.user?.isGM || !ownsConflictPlans(state)) {
     game.socket.emit(SOCKET_CHANNEL, { type: "conflict-intent", intent: "maneuverChoice", conflictId: state.id, senderId: game.user.id, payload: { choice } });
     return;
   }
@@ -1991,8 +2104,9 @@ async function advanceAfterAction(state, { coreExpected = null } = {}) {
   }
   next.actionCounts = next.pendingActionCounts ?? next.actionCounts; next.lastRangerActorId = next.pendingLastRangerActorId ?? next.lastRangerActorId;
   next.pendingActionCounts = null; next.pendingLastRangerActorId = null;
+  delete next.planKeeper;
   next.exchange += 1; next.currentIndex = 0; next.locks = { gm: false, ranger: false }; next.stage = next.equipmentRequired ? "equipment" : "gmPlan";
-  if (next.equipmentRequired) { next.equipmentLocks = { gm: false, ranger: false }; } next.revealed = [];
+  if (next.equipmentRequired) { next.equipmentLocks = { gm: false, ranger: false }; delete next.equipmentDrafts; } next.revealed = [];
   const p = privateState(); p.gmPlan = []; p.rangerPlan = []; await setPrivateState(p); lockedPlanCache.set(next.id, { gmPlan: [], rangerPlan: [] }); draftPlans.delete(next.id); weaponDrafts.delete(next.id);
   next.log.push(`Exchange ${next.exchange} begins.`);
   const handoff = evaluateM6ConflictStateLiveHandoff({ operation: "EXCHANGE_ADVANCEMENT", conflictId: next.id, legacyState: next, coreState: coreCandidate });
@@ -2041,9 +2155,10 @@ async function onSocket(message) {
   if(message?.type==="conflict-disposition-reply"&&message.userId===game.user?.id){dispositionReplies.get(message.token)?.(Boolean(message.granted));return;}
   if (!game.user?.isGM || message?.type !== "conflict-intent") return;
   const primary = game.users.filter(user => user.active && user.isGM).sort((a,b) => String(a.id).localeCompare(String(b.id)))[0];
-  if (primary && primary.id !== game.user.id) return;
   const state = currentState(); if (!state || state.id !== message.conflictId) return;
   const sender = game.users.get(message.senderId); if (!sender) return;
+  const usesPlanKeeper = state.planKeeper && ["submitRangerPlan", "submitActionRoll", "backStep", "undoRoll", "maneuverChoice"].includes(message.intent);
+  if (usesPlanKeeper ? !ownsConflictPlans(state) : primary && primary.id !== game.user.id) return;
   if(message.intent==="submitOppositionPlan")return gmHandleOppositionPlan(message,state,sender);
   if(message.intent==="setOppositionGoal"){if(state.stage!=="goals"||!canControlSide(state,"gm",sender))return;const goal=String(message.payload?.goal??"").trim();if(!goal)return;const next=clone(state);next.gm.goal=goal;next.gm.goalReady=true;if(next.ranger.goalReady)next.stage=next.gm.disposition.rolled&&next.ranger.disposition.rolled?afterDispositionStage(next):"disposition";await setPublicState(next);return;}
   if(message.intent==="reserveDispositionRoll"){const granted=await reserveDispositionAuthoritative(message.payload,state,sender);game.socket.emit(SOCKET_CHANNEL,{type:"conflict-disposition-reply",userId:sender.id,token:message.payload?.token,granted});return;}
@@ -2051,13 +2166,15 @@ async function onSocket(message) {
   if(message.intent==="backStep"){if(!canBackConflict(state,sender)||message.payload?.revision!==Number(state.stateRevision??0))return;return backConflictStep(state);}
   if(message.intent==='undoRoll'){if(!canBackConflict(state,sender)||message.payload?.revision!==Number(state.stateRevision??0))return;return undoConflictRollMessage(game.messages.get(message.payload?.messageId),{requester:sender,confirmed:true});}
   if(message.intent==="submitAllocation")return applyDispositionAllocation(message.payload,state,sender);
-  if (message.intent === "submitEquipment") {
-    if(!["gm","ranger"].includes(message.payload?.side)||!canControlSide(state,message.payload.side,sender))return;
-    return applyEquipment(message.payload, state);
+  if (["draftEquipment", "submitEquipment"].includes(message.intent)) {
+    return applyEquipmentChange(message.intent, message.payload, state, sender);
   }
   if (message.intent === "setRangerGoal") return gmApplyRangerGoal(message, state, false);
   if (message.intent === "rangerGoalReady") return gmApplyRangerGoal(message, state, true);
-  if (message.intent === "submitRangerPlan") return gmHandleRangerPlan(message, state);
+  if (message.intent === "submitRangerPlan") return serializeConflictWrite(() => {
+    const latest = currentState();
+    if (latest?.id === state.id) return gmHandleRangerPlan(message, latest);
+  });
   if (message.intent === "submitDisposition") {
     if(!sender.isGM&&(!canControlSide(state,message.payload?.side,sender)||!message.payload?.claimToken))return;
     if(!canControlSide(state,message.payload?.side,sender))return;
@@ -2115,39 +2232,64 @@ export function openConflictWindow() {
 
 function planningHtml(state, gmEditable, rangerEditable) { return `<div class="rg-conflict-plans"><section class="rg-side-plan gm ${gmEditable ? "is-active-plan" : ""}"><h3><span><i class="fa-solid fa-eye"></i> GM / OPPOSITION PLAN</span><small>${state.locks.gm ? "LOCKED" : gmEditable ? "PLANNING NOW" : "HIDDEN / WAITING"}</small></h3>${cardPlannerHtml("gm", state, gmEditable)}</section><section class="rg-side-plan ranger ${rangerEditable ? "is-active-plan" : ""}"><h3><span><i class="fa-solid fa-tree"></i> RANGER PLAN</span><small>${state.locks.ranger ? "LOCKED" : rangerEditable ? "PLANNING NOW" : "HIDDEN / WAITING"}</small></h3>${cardPlannerHtml("ranger", state, rangerEditable)}</section></div>`; }
 
+function canEditEquipment(state, side, user = game.user) {
+  if (state.stage !== "equipment" || !["gm", "ranger"].includes(side) || state.equipmentLocks?.[side]) return false;
+  return side === "ranger" ? canControlSide(state, side, user)
+    : state.gm.captainId ? !user?.isGM && canControlSide(state, side, user) : Boolean(user?.isGM);
+}
 function equipmentHtml(state) {
   return `<section class="rg-equipment-step"><h3>Choose equipment · Exchange ${state.exchange}</h3><p>Declare one weapon, item or Custom tool for each participant before planning cards.</p><div class="rg-conflict-roster-columns">${["gm","ranger"].map(side => {
-    const editable = canPlanSide(state,side);
+    const editable = canEditEquipment(state, side);
     const locked = state.equipmentLocks?.[side];
-    const ids = side === "gm" ? gmParticipants(state) : activeConflictParticipants(state);
+    const ids = activeConflictParticipants(state, side);
     return `<section><h4>${side === "gm" ? "Opponents / GM" : "Rangers / Players"}</h4>${ids.map(id => {
       const actor = actorById(id), selected = weaponDraftFor(actor,state,side);
-      return `<div class="rg-equipment-row"><b>${esc(actor?.name ?? id)}</b>${editable && !locked ? `<select data-conflict-weapon-actor="${id}" data-side="${side}" aria-label="Equipment for ${esc(actor?.name)}"><option value="">Choose equipment…</option>${availableConflictWeapons(actor,state,side).map(item=>`<option value="${item.id}" ${selected === item.id ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select><button type="button" data-conflict-custom-tool-actor="${id}" data-side="${side}">Custom</button>` : `<span>${esc(locked ? planWeaponName(actor,state,side,state.weaponIds?.[id]) : "Choosing equipment…")}</span>`}</div>`;
+      return `<div class="rg-equipment-row"><b>${esc(actor?.name ?? id)}</b>${editable && !locked ? `<select data-conflict-weapon-actor="${id}" data-side="${side}" aria-label="Equipment for ${esc(actor?.name)}"><option value="">Choose equipment…</option>${availableConflictWeapons(actor,state,side).map(item=>`<option value="${item.id}" ${selected === item.id ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select><button type="button" data-conflict-custom-tool-actor="${id}" data-side="${side}">Custom</button>` : `<span>${esc(locked || (selected && game.user?.isGM) ? planWeaponName(actor, state, side, locked ? state.weaponIds?.[id] : selected) : "Choosing equipment…")}</span>`}</div>`;
     }).join("")}${editable && !locked ? `<button type="button" data-conflict-action="lock-equipment" data-side="${side}">Confirm equipment</button>` : locked ? "<p>Equipment confirmed</p>" : ""}</section>`;
   }).join("")}</div><details><summary>How equipment works</summary><p>Inventory items do not receive invented bonuses. Use Custom to enter a GM-agreed effect, for example travel boots +1D. Maneuver can disable that declared tool without deleting the inventory item.</p></details></section>`;
 }
-async function lockEquipment(side,state) {
-  if (state.stage !== "equipment" || !canPlanSide(state,side)) return;
-  const ids = side === "gm" ? gmParticipants(state) : activeConflictParticipants(state);
-  const weaponIds = Object.fromEntries(ids.map(id=>[id,weaponDraftFor(actorById(id),state,side)]));
-  const payload = { side, weaponIds, exchange: state.exchange };
-  if (game.user?.isGM) return applyEquipment(payload,state);
-  game.socket.emit(SOCKET_CHANNEL,{type:"conflict-intent",intent:"submitEquipment",conflictId:state.id,senderId:game.user.id,payload});
+async function lockEquipment(side, state) {
+  return requestEquipmentChange("submitEquipment", state, side);
 }
-async function applyEquipment(payload,state) {
-  return serializeConflictWrite(async()=>{
-    const latest=currentState();if(!game.user?.isGM||latest?.id!==state.id||latest.stage!=="equipment"||latest.exchange!==payload.exchange||!["gm","ranger"].includes(payload.side)||latest.equipmentLocks?.[payload.side])return;
-    const ids=payload.side==="gm"?gmParticipants(latest):activeConflictParticipants(latest);
-    if(ids.some(id=>!validateWeaponId(actorById(id),latest,payload.side,payload.weaponIds?.[id])))return ui.notifications.warn("Choose equipment or create a Custom tool for every participant.");
-    const next=clone(latest);next.equipmentLocks??={gm:false,ranger:false};next.equipmentLocks[payload.side]=true;
-    next.weaponIds={...next.weaponIds,...Object.fromEntries(ids.map(id=>[id,payload.weaponIds[id]]))};
-    if(next.equipmentLocks.gm&&next.equipmentLocks.ranger)next.stage="gmPlan";await setPublicState(next);
+
+function requestEquipmentChange(intent, state, side, selection = {}) {
+  if (!canEditEquipment(state, side)) return;
+  const payload = { side, exchange: state.exchange, revision: Number(state.planningRevision ?? 0), ...selection };
+  if (isPrimaryConflictGm()) return applyEquipmentChange(intent, payload, state, game.user);
+  game.socket.emit(SOCKET_CHANNEL, { type: "conflict-intent", intent, conflictId: state.id, senderId: game.user.id, payload });
+}
+
+function applyEquipmentChange(intent, payload, state, sender) {
+  return serializeConflictWrite(async () => {
+    const latest = currentState();
+    if (!game.user?.isGM || latest?.id !== state.id || latest.exchange !== payload?.exchange
+      || Number(latest.planningRevision ?? 0) !== payload.revision || !canEditEquipment(latest, payload.side, sender)) return;
+    const { side, actorId, weaponId } = payload;
+    const ids = activeConflictParticipants(latest, side);
+    const next = clone(latest);
+    if (intent === "draftEquipment") {
+      if (!ids.includes(actorId) || typeof weaponId !== "string"
+        || (weaponId && !validateWeaponId(actorById(actorId), latest, side, weaponId))) return;
+      if (weaponDraftFor(actorById(actorId), latest, side) === weaponId) return;
+      next.equipmentDrafts = { ...latest.equipmentDrafts, [actorId]: weaponId };
+      await setPublicState(next, { checkpoint: false });
+      return;
+    }
+    const weapons = Object.fromEntries(ids.map(id => [id, weaponDraftFor(actorById(id), latest, side)]));
+    if (ids.some(id => !weapons[id])) return ui.notifications.warn("Choose equipment or create a Custom tool for every participant.");
+    next.weaponIds = { ...latest.weaponIds, ...weapons };
+    next.equipmentLocks = { ...latest.equipmentLocks, [side]: true };
+    if (next.equipmentLocks.gm && next.equipmentLocks.ranger) {
+      next.stage = "gmPlan";
+      delete next.equipmentDrafts;
+    }
+    await setPublicState(next);
   });
 }
 
 async function backConflictStep(state) {
   if(!canBackConflict(state))return;
-  if(!isPrimaryConflictGm()){game.socket.emit(SOCKET_CHANNEL,{type:"conflict-intent",intent:"backStep",conflictId:state.id,senderId:game.user.id,payload:{revision:Number(state.stateRevision??0)}});return;}
+  if(!(state.planKeeper ? game.user?.isGM && ownsConflictPlans(state) : isPrimaryConflictGm())){game.socket.emit(SOCKET_CHANNEL,{type:"conflict-intent",intent:"backStep",conflictId:state.id,senderId:game.user.id,payload:{revision:Number(state.stateRevision??0)}});return;}
   return serializeConflictWrite(()=>{if(currentState()?.stateRevision!==state.stateRevision)return;return backConflictStepNow(state);});
 }
 async function backConflictStepNow(state) {
@@ -2186,11 +2328,25 @@ function isPrimaryConflictGm() { const first=game.users.filter(user=>user.active
 async function gmHandleOppositionPlan(message,state,sender){
   if(!state.gm.captainId||!canControlSide(state,'gm',sender)||state.stage!=='gmPlan'||state.locks.gm||message.payload?.exchange!==state.exchange||message.payload?.revision!==Number(state.planningRevision??0)||dispositionAllocationPending(state))return;
   const plan=message.payload?.plan;
-  if(!Array.isArray(plan)||plan.length!==3||plan.some(p=>!ACTIONS.includes(p?.action)||!gmParticipants(state).includes(p.actorId)))return;
+  if(!Array.isArray(plan)||plan.length!==3||plan.some(p=>!ACTIONS.includes(p?.action)||!activeConflictParticipants(state, "gm").includes(p.actorId)))return;
   const weaponIds=Object.fromEntries(gmParticipants(state).map(id=>[id,validateWeaponId(actorById(id),state,'gm',state.weaponIds?.[id])]));
-  const saved=privateState();saved.gmPlan=applyExchangeToolScope(plan,weaponIds);await setPrivateState(saved);
-  lockedPlanCache.set(state.id,{...(lockedPlanCache.get(state.id)??{}),gmPlan:clone(saved.gmPlan)});
-  const next=clone(state);next.locks.gm=true;next.stage='rangerPlan';await setPublicState(next);
+  return commitOppositionPlan(state, plan, weaponIds);
+}
+
+async function commitOppositionPlan(state, plan, weaponIds) {
+  return serializeConflictWrite(async () => {
+    const latest = currentState();
+    if (latest?.id !== state.id || latest.stage !== "gmPlan" || latest.exchange !== state.exchange
+      || latest.planningRevision !== state.planningRevision || latest.locks.gm) return;
+    await saveConflictPlan(latest, "gm", applyExchangeToolScope(plan, weaponIds));
+    const next = clone(latest);
+    next.planKeeper = { userId: game.user.id, clientId: dispositionClientId() };
+    next.weaponIds = { ...(next.weaponIds ?? {}), ...weaponIds };
+    next.locks.gm = true;
+    next.stage = "rangerPlan";
+    next.log.push("Exchange " + next.exchange + ": GM cards locked.");
+    await setPublicState(next);
+  });
 }
 
 async function editTeamDisposition(side,state){
@@ -2198,7 +2354,7 @@ async function editTeamDisposition(side,state){
   const d=state[side].disposition;
   const result=await foundry.applications.api.DialogV2.wait({window:{title:'GM correction · Disposition'},modal:false,rejectClose:false,content:`<label>Current Disposition<input name="current" type="number" min="0" max="${d.start}" step="1" value="${d.current}"></label><p>The original starting Disposition and distribution stay fixed.</p>`,buttons:[{action:'save',label:'Correct',callback:(_e,b)=>Number(b.form.elements.current.value)},{action:'cancel',label:'Cancel',callback:()=>null}]});
   if(!Number.isInteger(result)||result<0||result>d.start)return;
-  return serializeConflictWrite(async()=>{const latest=currentState();if(latest?.id!==state.id||JSON.stringify(latest[side].disposition)!==JSON.stringify(d))return ui.notifications.warn('Disposition changed. Open its correction again.');const next=clone(latest);next[side].disposition.current=result;if(side==='ranger')reconcileDisposition(next.ranger,currentPair(next)?.rangerActorId);next.log.push(`GM corrected ${side} Disposition to ${result}.`);await setPublicState(next);});
+  return serializeConflictWrite(async()=>{const latest=currentState();if(latest?.id!==state.id||JSON.stringify(latest[side].disposition)!==JSON.stringify(d))return ui.notifications.warn('Disposition changed. Open its correction again.');const next=clone(latest);next[side].disposition.current=result;reconcileDisposition(next[side], side === 'ranger' ? currentPair(next)?.rangerActorId : gmActingId(next));next.log.push(`GM corrected ${side} Disposition to ${result}.`);await setPublicState(next);});
 }
 
 let checkpointState=null,checkpointActors=[],checkpointPrivate=null,suppressCheckpoint=false;
@@ -2226,7 +2382,7 @@ async function undoConflictStep(state){
   if(restored.stage==='action'&&restored.rolls?.gm&&restored.rolls?.ranger)restored.reopenedForCorrection=true;
   suppressCheckpoint=true;
   try{
-    await setPrivateState({...saved,...entry.private,stepHistory:history});
+    await setPrivateState({...saved,...entry.private,conflictId:restored.id,exchange:restored.exchange,planningRevision:restored.planningRevision,stepHistory:history});
     lockedPlanCache.set(state.id,entry.private);draftPlans.delete(state.id);weaponDrafts.delete(state.id);
     await setPublicState(restored);
     checkpointState=clone(restored);checkpointActors=snapshotActors([...new Set([...restored.ranger.participantIds,...gmParticipants(restored)])]);checkpointPrivate=clone(entry.private);
