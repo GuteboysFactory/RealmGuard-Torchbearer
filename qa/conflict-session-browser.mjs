@@ -320,12 +320,49 @@ try {
  for (const [index, points] of [3, 3, 2].entries()) await page.locator(`[name="current_${allocatedOpponents[index]}"]`).fill(String(points));
  await page.locator('[data-dialog-action="save"]').click();
  await page.waitForFunction(() => conflict.currentState().stage === 'equipment');
- assert.equal(await page.locator('.rg-equipment-step select').first().inputValue(),'');
+ const basic='approach:basic';
+ assert.equal(await page.locator('.rg-equipment-step select').first().inputValue(),basic);
+ assert.equal(await page.locator('.rg-equipment-step select option:checked').first().textContent(),'Talk · +0D / +0s');
+ await page.evaluate(()=>{
+   for(const [type,name] of Object.entries({argument:'Talk',negotiation:'Negotiate',speech:'Speak',fight:'Unarmed',fightCreature:'Unarmed',chase:'Run',journey:'Travel',war:'Command',other:'No equipment'})){
+     const s={...conflict.currentState(),type};
+     for(const side of ['gm','ranger']){
+       const actor=conflict.actorById(s[side].participantIds[0]);
+       const approach=conflict.availableConflictWeapons(actor,s,side)[0];
+       if(approach.name!==name||approach.kind!=='approach')throw Error(type);
+       for(const action of ['attack','defend','feint','maneuver']){
+         const g=conflict.gearActionModifiers(actor,action,s,side,approach.id);
+         if(g.toolName!==name||g.dice||g.conditionalSuccess||g.successPenalty||g.hasSword)throw Error(type+' modifier');
+       }
+     }
+   }
+ });
  assert.equal(await page.locator('.rg-card-deck').count(),0);
- await page.locator('[data-conflict-action="lock-equipment"][data-side="gm"]').click();assert.equal(await page.evaluate(()=>Boolean(conflict.currentState().equipmentLocks.gm)),false);
+ const confirmGM=page.locator('[data-conflict-action="lock-equipment"][data-side="gm"]');
+ // Hold each write separately to exercise the exact interval when a click was lost.
+ await page.evaluate(()=>{
+   const actor=game.actors.get('enemy'),save=actor.setFlag.bind(actor),write=game.settings.set.bind(game.settings);
+   actor.setFlag=async(...args)=>{actor.setFlag=save;await new Promise(resolve=>window.releaseActor=resolve);return save(...args)};
+   game.settings.set=async(...args)=>{
+     if(args[1]==='conflictState'&&JSON.parse(args[2]).equipmentDrafts?.enemy){
+       game.settings.set=write;
+       await new Promise(resolve=>window.releaseDraft=resolve);
+     }
+     return write(...args);
+   };
+ });
  const opponentIds=await page.evaluate(()=>conflict.currentState().gm.participantIds);
- for(const id of opponentIds){await page.locator(`[data-conflict-custom-tool-actor="${id}"]`).click();await page.locator('#qa3-dialog [name="name"]').fill(`Custom tool ${id}`);await page.locator('#qa3-dialog [name="value"]').fill('1');await page.locator('[data-dialog-action="save"]').click();}
- await page.locator('[data-conflict-action="lock-equipment"][data-side="gm"]').click();
+ for(const id of [...opponentIds.filter(id=>id!=='enemy'),'enemy']){await page.locator(`[data-conflict-custom-tool-actor="${id}"]`).click();await page.locator('#qa3-dialog [name="name"]').fill(`Custom tool ${id}`);await page.locator('#qa3-dialog [name="value"]').fill('1');await page.locator('[data-dialog-action="save"]').click();}
+ await page.waitForFunction(()=>!!window.releaseActor,null,{timeout:3000});
+ assert.equal(await confirmGM.isDisabled(),true);
+ assert.equal(await confirmGM.textContent(),'Saving equipment…');
+ await page.evaluate(()=>releaseActor());
+ await page.waitForFunction(()=>!!window.releaseDraft,null,{timeout:3000});
+ await page.evaluate(()=>conflict.renderConflictWindow(conflict.currentState(),{force:true}));
+ assert.equal(await confirmGM.isDisabled(),true);
+ await page.evaluate(()=>releaseDraft());
+ await confirmGM.click({timeout:3000});
+ assert.ok(await page.evaluate(()=>conflict.currentState().weaponIds.enemy.startsWith('tool:')&&conflict.currentState().equipmentLocks.gm));
  await page.evaluate(()=>{game.user=fx.player;const s=conflict.currentState();for(const id of s.ranger.participantIds){game.actors.get(id).items.push({id:'boots',type:'gear',name:'Travel boots',system:{inventory:{mode:'worn'}}});}game.socket.emit=(_channel,message)=>{window.lastIntent=message;};conflict.renderConflictWindow(s,{force:true});});
  await page.locator('.rg-equipment-step').getByText('Equipment confirmed').waitFor({timeout:3000});
  assert.equal(await page.locator('.rg-equipment-step').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(37, 34, 26)');
@@ -337,6 +374,7 @@ try {
  const rangerSelect = id => page.locator(`[data-conflict-weapon-actor="${id}"][data-side="ranger"]`);
  const rangerConfirm = page.locator('[data-conflict-action="lock-equipment"][data-side="ranger"]');
  await rangerSelect(rangerIds[0]).selectOption('gear:boots');
+ assert.equal(await rangerConfirm.isDisabled(),true,'Wait for GM acknowledgement');
  await page.evaluate(async () => {
    game.user = fx.gm;
    await conflict.onSocket({ ...lastIntent, senderId: fx.observer.id });
@@ -344,10 +382,13 @@ try {
    await conflict.onSocket(lastIntent);
  });
  assert.equal(await rangerSelect(rangerIds[0]).inputValue(), 'gear:boots', 'GM sees the Ranger draft before confirmation');
- await rangerSelect(rangerIds[0]).selectOption('');
- await page.waitForFunction(id => conflict.currentState().equipmentDrafts?.[id] === '', rangerIds[0]);
+ await page.evaluate(()=>{game.user=fx.player;conflict.renderConflictWindow(conflict.currentState(),{force:true});});
+ assert.equal(await rangerConfirm.isEnabled(),true);
+ await page.evaluate(()=>{game.user=fx.gm;conflict.renderConflictWindow(conflict.currentState(),{force:true});});
+ await rangerSelect(rangerIds[0]).selectOption(basic);
+ await page.waitForFunction(id => conflict.currentState().equipmentDrafts?.[id] === 'approach:basic', rangerIds[0]);
  await page.evaluate(() => { game.user = fx.player; conflict.renderConflictWindow(conflict.currentState(), { force: true }); });
- assert.equal(await rangerSelect(rangerIds[0]).inputValue(), '', 'Player sees the draft cleared by the GM');
+ assert.equal(await rangerSelect(rangerIds[0]).inputValue(), basic, 'Player sees the basic approach selected by the GM');
  await page.evaluate(() => { game.user = fx.gm; conflict.renderConflictWindow(conflict.currentState(), { force: true }); });
  await rangerSelect(rangerIds[0]).selectOption('gear:boots');
  await page.waitForFunction(id => conflict.currentState().equipmentDrafts?.[id] === 'gear:boots', rangerIds[0]);
@@ -355,6 +396,7 @@ try {
  assert.equal(await rangerSelect(rangerIds[0]).inputValue(), 'gear:boots', 'Player sees the draft chosen by the GM');
  await page.evaluate(() => { game.user = fx.gm; conflict.renderConflictWindow(conflict.currentState(), { force: true }); });
  await rangerConfirm.click();
+ assert.equal(await page.evaluate(id=>conflict.currentState().weaponIds[id],rangerIds[0]),'gear:boots');
  assert.equal(await page.evaluate(()=>conflict.currentState().stage),'gmPlan');
  for(const [index,action]of ['attack','defend','maneuver'].entries()){await page.locator(`.rg-card-deck [data-action-card="${action}"]`).click();await page.locator(`[data-plan-actor="${index}"][data-plan-side="gm"]`).selectOption(opponentIds[index]);}
  await page.locator('[data-conflict-action="lock-plan"][data-side="gm"]').click();
@@ -494,6 +536,12 @@ try {
  await page.evaluate(async()=>{game.user=fx.gm;const s=baseState();s.id='stable-solo';s.stage='disposition';s.ranger.participantIds=['ranger'];s.dispositionAllocationRequired=false;s.equipmentRequired=true;s.gm.disposition={start:0,current:0,rolled:false};s.ranger.disposition={start:0,current:0,rolled:false};await conflict.setPublicState(s);await conflict.gmApplyDisposition({side:'gm',disposition:6},s);await conflict.gmApplyDisposition({side:'ranger',disposition:7},conflict.currentState());});
  assert.equal(await page.evaluate(()=>conflict.currentState().stage),'equipment');assert.equal(await page.locator('[data-conflict-action="allocate-disposition"]').count(),0);
  if(process.env.PLAYTEST_SCREENSHOT)await page.screenshot({path:process.env.PLAYTEST_SCREENSHOT.replace(/\.png$/,'-shared-disposition.png')});
+ // Neither side needs an inventory item or a Custom tool to proceed.
+ await confirmGM.click();
+ await rangerConfirm.click();
+ assert.equal(await page.evaluate(()=>conflict.currentState().stage),'gmPlan');
+ assert.equal(await page.evaluate(()=>conflict.currentState().weaponIds.ranger),basic);
+ assert.equal(await page.evaluate(()=>conflict.currentState().weaponIds.enemy),basic);
  // The redesigned Conflict uses the standard roll form with an inline source picker.
  await page.evaluate(async () => {
    game.user = fx.gm;

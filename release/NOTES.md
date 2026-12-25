@@ -1,7 +1,7 @@
-# 1.13.24 — Legacy Mixed Conflict readability and outcomes
+# 1.13.25 — Legacy Mixed Conflict approaches and equipment confirmation
 
-- Setup now shows both team headings in gold against the dark panels.
-- Equipment uses the dark table theme throughout. Participant names, selected tools and confirmation messages remain readable after locking a choice.
-- Full victories and ties now offer optional outcome notes. Only results requiring a compromise ask players to agree on a concession. The final chat card labels outcome notes accordingly.
+- Both teams can proceed without creating an item. Each conflict type has a default approach, such as Talk for Argument and Unarmed for Fight. It adds no dice or successes and cannot be disarmed.
+- Valid equipment choices are preserved. Inventory items and Custom tools remain available.
+- Confirm equipment shows “Saving equipment…” and stays disabled while a choice is being saved. Once the save completes, one click confirms the selection.
 
-Browser tests cover all five outcomes from GM and player perspectives. Live multiplayer validation is pending.
+Browser tests covered all nine conflict types and delayed saves. Live multiplayer validation is pending.

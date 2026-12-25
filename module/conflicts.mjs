@@ -337,6 +337,13 @@ function savedConflictTools(actor, state) {
     return types.includes("*") || types.includes(state?.type);
   });
 }
+const BASIC_APPROACH = "approach:basic";
+const approachNames = new Map(Object.entries({
+  argument: "Talk", negotiation: "Negotiate", speech: "Speak",
+  fight: "Unarmed", fightCreature: "Unarmed", chase: "Run",
+  journey: "Travel", war: "Command", other: "No equipment"
+}));
+
 function availableConflictWeapons(actor, state, side) {
   const disabledTools = new Set(state.effects?.[side]?.disabledGearIds ?? []);
   const tools = savedConflictTools(actor, state).filter(tool => !disabledTools.has(tool.id) && !disabledTools.has(`tool:${tool.id}`) && !disabledTools.has(`${actor.id}:tool:${tool.id}`)).map(tool => ({ id: `tool:${tool.id}`, name: tool.name, kind: "tool", tool }));
@@ -344,7 +351,8 @@ function availableConflictWeapons(actor, state, side) {
   // their own Conflict Weapons/Tools (saved or improvised) instead of leaking swords into every list.
   const disabled = new Set(state.effects?.[side]?.disabledGearIds ?? []);
   const gear = (actor?.items ?? []).filter(item => item.type === "gear" && !disabled.has(item.id) && !disabled.has(`gear:${item.id}`) && !disabled.has(`${actor.id}:gear:${item.id}`)).map(item => ({ id: `gear:${item.id}`, name: item.name, kind: "gear", item }));
-  return [...tools, ...gear].sort((a,b) => a.name.localeCompare(b.name));
+  const approach = { id: BASIC_APPROACH, kind: "approach", name: approachNames.get(state.type) ?? "No equipment" };
+  return [approach, ...[...tools, ...gear].sort((a,b) => a.name.localeCompare(b.name))];
 }
 function selectedConflictWeapon(actor, state, side, explicitWeaponId = null) {
   const weapons = availableConflictWeapons(actor, state, side);
@@ -360,7 +368,7 @@ function weaponDraftFor(actor, state, side) {
     ? state.equipmentDrafts?.[actor.id] ?? state.weaponIds?.[actor.id] ?? ""
     : all[actor.id] ?? state?.weaponIds?.[actor.id] ?? "";
   if (weapons.some(w => w.id === requested)) return requested;
-  return "";
+  return state.stage === "equipment" ? BASIC_APPROACH : "";
 }
 function setWeaponDraft(state, actorId, weaponId) {
   const all = { ...(weaponDrafts.get(state.id) ?? {}) };
@@ -390,7 +398,7 @@ async function cleanupTemporaryConflictTools(state) {
     if (kept.length !== current.length) await actor.setFlag(SYSTEM_ID, "conflictTools", kept);
   }
 }
-async function openCustomConflictTool(actor, state, side) {
+async function openCustomConflictTool(actor, state, side, onSaving) {
   if (!actor || (!actor.isOwner && !game.user?.isGM)) return ui.notifications.warn("Realm Guard: You may only create Conflict Weapons/Tools on Actors you own.");
   const result = await foundry.applications.api.DialogV2.wait({
     window: { title: `Realm Guard · Custom Conflict Weapon / Tool · ${actor.name}`, resizable: true }, modal: false, rejectClose: false,
@@ -400,6 +408,7 @@ async function openCustomConflictTool(actor, state, side) {
   if (!result) return null;
   if (!result.name) return ui.notifications.warn("Realm Guard: Give the Conflict Weapon / Tool a name.");
   const tool = { id: foundry.utils.randomID(), name: result.name, inventoryId: result.inventoryId || null, conflictTypes: [state.type], action: ACTIONS.includes(result.action) ? result.action : "any", effect: ["dice","success","none"].includes(result.effect) ? result.effect : "none", value: Math.max(-6, Math.min(6, Number(result.value ?? 0))), requirement: result.requirement, special: result.special, createdAt: Date.now(), temporaryConflictId: !actor.temporaryOpposition && result.permanent ? "" : state.id };
+  if (onSaving && !onSaving()) return null;
   await saveConflictTool(actor, tool);
   const id = `tool:${tool.id}`;
   if (state.stage !== "equipment") setWeaponDraft(state, actor.id, id);
@@ -727,7 +736,7 @@ function setDraft(side, state, plan) {
   draftPlans.set(state.id, d);
 }
 function conflictUnarmedLabel() {
-  return "Choose equipment…";
+  return "Choose approach or equipment…";
 }
 function planWeaponName(actor, state, side, weaponId) {
   if (!actor) return conflictUnarmedLabel();
@@ -820,7 +829,8 @@ function maneuverHtml(state) {
   if (points >= 1) choices.push(`<button class="rg-conflict-primary ${side}" data-maneuver-choice="impede" data-rg-help="Spend 1 Maneuver margin to Impede the opponent: the opponent takes −1D on its next action." data-rg-help-title="Maneuver · Impede">Impede · opponent −1D next action</button>`);
   if (points >= 2) choices.push(`<button class="rg-conflict-primary ${side}" data-maneuver-choice="position" data-rg-help="Spend 2 Maneuver margin to Gain Position: your side gains +2D on its next action." data-rg-help-title="Maneuver · Gain Position">Gain Position · +2D next action</button>`);
   if (points >= 3) {
-    choices.push(`<button class="rg-conflict-primary ${side}" data-maneuver-choice="disarm" data-rg-help="Spend 3 Maneuver margin to Disarm: disable an opposing weapon or appropriate Gear for the conflict." data-rg-help-title="Maneuver · Disarm">Disarm · disable weapon / gear</button>`);
+    const opposingWeapon = side === "gm" ? currentPair(state)?.rangerWeaponId : currentPair(state)?.gmWeaponId;
+    if (opposingWeapon !== BASIC_APPROACH) choices.push(`<button class="rg-conflict-primary ${side}" data-maneuver-choice="disarm" data-rg-help="Spend 3 Maneuver margin to Disarm: disable an opposing weapon or appropriate Gear for the conflict." data-rg-help-title="Maneuver · Disarm">Disarm · disable weapon / gear</button>`);
     choices.push(`<button class="rg-conflict-primary ${side}" data-maneuver-choice="combo" data-rg-help="Spend 3 Maneuver margin to combine Impede and Gain Position: opponent −1D next action and your side +2D next action." data-rg-help-title="Maneuver · Combined Effect">Impede + Gain Position</button>`);
   }
   return `<div class="rg-maneuver-panel"><h4>Maneuver · Margin ${points}</h4><p>Choose the effect for <b>${esc(actor?.name ?? side)}</b>.</p><div class="rg-maneuver-buttons">${choices.join("")}</div></div>`;
@@ -945,6 +955,7 @@ function renderConflictWindow(state = currentState(), { force = false } = {}) {
   root.innerHTML = conflictFlowHtml(state, gmEditable, rangerEditable, root.classList.contains("minimized"));
   bindWindowEvents(root, state);
   restoreConflictView(root, savedView);
+  refreshEquipmentSaves(root, state);
 }
 
 function bindWindowEvents(root, state) {
@@ -987,7 +998,7 @@ function bindWindowEvents(root, state) {
     const actorId = select.dataset.conflictWeaponActor;
     const side = select.dataset.side || (state.stage === "gmPlan" ? "gm" : "ranger");
     const actor = actorById(actorId);
-    if (state.stage === "equipment") return void requestEquipmentChange("draftEquipment", state, side, { actorId, weaponId: select.value });
+    if (state.stage === "equipment") return void saveEquipmentChoice(state, side, actorId, select.value);
     setWeaponDraft(state, actorId, validateWeaponId(actor, state, side, select.value));
     renderConflictWindow(state, { force: true });
   }));
@@ -995,11 +1006,8 @@ function bindWindowEvents(root, state) {
     event.preventDefault();
     const actor = actorById(button.dataset.conflictCustomToolActor); if (!actor) return;
     const side = button.dataset.side || "ranger";
-    const toolId = await openCustomConflictTool(actor, state, side);
-    if (state.stage === "equipment") {
-      if (toolId) await requestEquipmentChange("draftEquipment", state, side, { actorId: actor.id, weaponId: toolId });
-      return;
-    }
+    if (state.stage === "equipment") return saveEquipmentChoice(state, side, actor.id, null);
+    await openCustomConflictTool(actor, state, side);
     renderConflictWindow(state, { force: true });
   }));
   root.querySelectorAll("[data-conflict-action]").forEach(button => {
@@ -1203,6 +1211,9 @@ function gearActionModifiers(actor, action, state, side, weaponId = null) {
   let dice = 0, conditionalSuccess = 0, successPenalty = 0; const notes = [];
   if (!selected) {
     return { dice: 0, conditionalSuccess: 0, successPenalty: 0, notes: ["No active equipment benefit"], hasSword: false, swordAction: "", requirement: "", toolName: "No active equipment" };
+  }
+  if (selected.kind === "approach") {
+    return { dice, conditionalSuccess, successPenalty, notes: [selected.name], hasSword: false, swordAction: "", requirement: "", toolName: selected.name };
   }
   if (selected.kind === "tool") {
     const tool = selected.tool ?? {};
@@ -2118,6 +2129,7 @@ async function gmApplyManeuverChoice(payload, state = currentState(), sender = n
   if (choice === "disarm") {
     const targetActor = opp === "gm" ? actorById(pair?.gmActorId || next.gm.actorId) : actorById(pair?.rangerActorId);
     const declaredId = opp === "gm" ? pair?.gmWeaponId : pair?.rangerWeaponId;
+    if (declaredId === BASIC_APPROACH) return;
     const gear = availableConflictWeapons(targetActor, next, opp).filter(item => item.id === declaredId);
     if (gear.length) {
       const selection = await chooseDisarmTarget(targetActor, gear, side === "gm" || game.user?.isGM);
@@ -2301,17 +2313,85 @@ function canEditEquipment(state, side, user = game.user) {
     : state.gm.captainId ? !user?.isGM && canControlSide(state, side, user) : Boolean(user?.isGM);
 }
 function equipmentHtml(state) {
-  return `<section class="rg-equipment-step"><h3>Choose equipment · Exchange ${state.exchange}</h3><p>Declare one weapon, item or Custom tool for each participant before planning cards.</p><div class="rg-conflict-roster-columns">${["gm","ranger"].map(side => {
+  return `<section class="rg-equipment-step"><h3>Choose approach or equipment · Exchange ${state.exchange}</h3><p>The default approach needs no equipment and adds no dice or successes. You can also choose an item or create a Custom tool.</p><div class="rg-conflict-roster-columns">${["gm","ranger"].map(side => {
     const editable = canEditEquipment(state, side);
     const locked = state.equipmentLocks?.[side];
     const ids = activeConflictParticipants(state, side);
     return `<section><h4>${side === "gm" ? "Opponents / GM" : "Rangers / Players"}</h4>${ids.map(id => {
       const actor = actorById(id), selected = weaponDraftFor(actor,state,side);
-      return `<div class="rg-equipment-row"><b>${esc(actor?.name ?? id)}</b>${editable && !locked ? `<select data-conflict-weapon-actor="${id}" data-side="${side}" aria-label="Equipment for ${esc(actor?.name)}"><option value="">Choose equipment…</option>${availableConflictWeapons(actor,state,side).map(item=>`<option value="${item.id}" ${selected === item.id ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select><button type="button" data-conflict-custom-tool-actor="${id}" data-side="${side}">Custom</button>` : `<span>${esc(locked || (selected && game.user?.isGM) ? planWeaponName(actor, state, side, locked ? state.weaponIds?.[id] : selected) : "Choosing equipment…")}</span>`}</div>`;
+      return `<div class="rg-equipment-row"><b>${esc(actor?.name ?? id)}</b>${editable && !locked ? `<select data-conflict-weapon-actor="${id}" data-side="${side}" aria-label="Equipment for ${esc(actor?.name)}">${availableConflictWeapons(actor,state,side).map(item=>`<option value="${item.id}" ${selected === item.id ? "selected" : ""}>${esc(item.name)}${item.kind === "approach" ? " · +0D / +0s" : ""}</option>`).join("")}</select><button type="button" data-conflict-custom-tool-actor="${id}" data-side="${side}">Custom</button>` : `<span>${esc(locked || (selected && game.user?.isGM) ? planWeaponName(actor, state, side, locked ? state.weaponIds?.[id] : selected) : "Choosing equipment…")}</span>`}</div>`;
     }).join("")}${editable && !locked ? `<button type="button" data-conflict-action="lock-equipment" data-side="${side}">Confirm equipment</button>` : locked ? "<p>Equipment confirmed</p>" : ""}</section>`;
-  }).join("")}</div><details><summary>How equipment works</summary><p><b>Exchange Weapon / Tool:</b> Locked for the Exchange. An Actor uses the same declared tool for all three actions. Use Custom for a GM-agreed effect. Maneuver can disable the tool for this conflict.</p></details></section>`;
+  }).join("")}</div><details><summary>How approaches and equipment work</summary><p><b>Exchange Weapon / Tool:</b> Locked for the Exchange. An Actor uses the same declared tool for all three actions. Use Custom for a GM-agreed effect. Maneuver can disable the tool for this conflict.</p></details></section>`;
 }
+// A custom tool is saved on the actor before the GM can commit its selection.
+// Keep the side busy through both writes, including redraws from other users.
+const equipmentSaves = new Map();
+function equipmentKey(state, side) {
+  return JSON.stringify([state.id, state.exchange, state.planningRevision ?? 0, side, game.user.id]);
+}
+
+function refreshEquipmentSaves(root, state) {
+  if (!root || state?.stage !== "equipment" || root.dataset.conflictId !== state.id) return;
+  for (const side of ["gm", "ranger"]) {
+    const key = equipmentKey(state, side);
+    const pending = equipmentSaves.get(key);
+    if (pending?.weaponId && state.equipmentDrafts?.[pending.actorId] === pending.weaponId) {
+      pending.resolve?.();
+    }
+    const button = root.querySelector(`[data-conflict-action="lock-equipment"][data-side="${side}"]`);
+    if (!button) continue;
+    button.textContent = pending ? "Saving equipment…" : "Confirm equipment";
+    button.setAttribute("aria-busy", String(Boolean(pending)));
+    for (const control of button.parentElement.querySelectorAll("button,select")) control.disabled = Boolean(pending);
+  }
+}
+
+async function saveEquipmentChoice(state, side, actorId, weaponId) {
+  const key = equipmentKey(state, side);
+  const pending = { actorId };
+  const refresh = () => refreshEquipmentSaves(document.getElementById(WINDOW_ID), currentState());
+  const begin = () => {
+    const latest = currentState();
+    if (!latest || equipmentKey(latest, side) !== key || !canEditEquipment(latest, side) || equipmentSaves.has(key)) return false;
+    equipmentSaves.set(key, pending);
+    refresh();
+    return true;
+  };
+  let timer;
+  try {
+    const actor = actorById(actorId);
+    if (weaponId === null) weaponId = await openCustomConflictTool(actor, state, side, begin);
+    else if (!begin()) return;
+    if (!weaponId || weaponDraftFor(actor, currentState(), side) === weaponId) return;
+    pending.weaponId = weaponId;
+    const remote = !isPrimaryConflictGm();
+    const acknowledged = remote && new Promise(resolve => {
+      pending.resolve = resolve;
+      timer = setTimeout(resolve, 10000);
+    });
+    await requestEquipmentChange("draftEquipment", state, side, { actorId, weaponId });
+    if (remote) await acknowledged;
+    const latest = currentState();
+    if (latest && equipmentKey(latest, side) === key && canEditEquipment(latest, side)
+      && weaponDraftFor(actor, latest, side) !== weaponId) {
+      ui.notifications.warn("Equipment selection was not confirmed. Check your choice before continuing.");
+      renderConflictWindow(latest);
+    }
+  } catch (error) {
+    console.error("Realm Guard: equipment selection failed", error);
+    ui.notifications.error("Could not save equipment. Check your choice and try again.");
+    renderConflictWindow(currentState());
+  } finally {
+    clearTimeout(timer);
+    if (equipmentSaves.get(key) === pending) {
+      equipmentSaves.delete(key);
+      refresh();
+    }
+  }
+}
+
 async function lockEquipment(side, state) {
+  if (equipmentSaves.has(equipmentKey(state, side))) return;
   return requestEquipmentChange("submitEquipment", state, side);
 }
 
@@ -2331,7 +2411,7 @@ function applyEquipmentChange(intent, payload, state, sender) {
     const ids = activeConflictParticipants(latest, side);
     const next = clone(latest);
     if (intent === "draftEquipment") {
-      if (!ids.includes(actorId) || typeof weaponId !== "string"
+      if (!ids.includes(actorId) || !weaponId || typeof weaponId !== "string"
         || (weaponId && !validateWeaponId(actorById(actorId), latest, side, weaponId))) return;
       if (weaponDraftFor(actorById(actorId), latest, side) === weaponId) return;
       next.equipmentDrafts = { ...latest.equipmentDrafts, [actorId]: weaponId };
@@ -2339,7 +2419,7 @@ function applyEquipmentChange(intent, payload, state, sender) {
       return;
     }
     const weapons = Object.fromEntries(ids.map(id => [id, weaponDraftFor(actorById(id), latest, side)]));
-    if (ids.some(id => !weapons[id])) return ui.notifications.warn("Choose equipment or create a Custom tool for every participant.");
+    if (ids.some(id => !weapons[id])) return ui.notifications.warn("Choose an approach or equipment for every participant.");
     next.weaponIds = { ...latest.weaponIds, ...weapons };
     next.equipmentLocks = { ...latest.equipmentLocks, [side]: true };
     if (next.equipmentLocks.gm && next.equipmentLocks.ranger) {
