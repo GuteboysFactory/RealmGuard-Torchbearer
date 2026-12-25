@@ -116,6 +116,7 @@ const PHYSICAL_BEGINNER_SKILLS = new Set(["armorer","animal handler","boatcrafte
 const MENTAL_BEGINNER_SKILLS = new Set(["administrator","alchemist","apiarist","archivist","baker","cartographer","cook","manipulator","manipulater","haggler","healer","herdsman","instructor","lore master","militarist","orator","pathfinder","persuader","scientist","weather watcher","weaver"]);
 let dismissedConflictId = null;
 let assistedRangerPlan = "";
+let focusedPlanSlot = null;
 let dragOffset = null;
 let conflictWriteQueue = Promise.resolve();
 function serializeConflictWrite(callback) {
@@ -168,7 +169,6 @@ function activeConflictPolicy() {
   }
 }
 function isFamilyConflictProfile() { return activeConflictPolicy().familySemantics === true; }
-function profileUnarmedDice() { return Number(activeConflictPolicy().conflict?.unarmedDefaultDice ?? -1); }
 
 function currentState() {
   try {
@@ -211,6 +211,15 @@ function canPlanSide(state,side){
   return Boolean(ownsConflictPlans(state) && assistedRangerPlan===assistanceKey(state));
 }
 function assistanceKey(state) { return `${state.id}:${state.exchange}:${state.planningRevision ?? 0}`; }
+function activePlanSlot(side, state) {
+  if (focusedPlanSlot?.key === `${assistanceKey(state)}:${side}`) return focusedPlanSlot.index;
+  const plan = planFor(side, state);
+  return [0, 1, 2].find(index => !plan[index]?.action) ?? 2;
+}
+
+function focusPlanSlot(side, state, index) {
+  focusedPlanSlot = { key: `${assistanceKey(state)}:${side}`, index };
+}
 function canSideRoll(state, side) {
   if (dispositionAllocationPending(state)) return false;
   if (side === "gm") return activeConflictParticipants(state, "gm").includes(gmActingId(state))
@@ -672,18 +681,11 @@ async function startConflictDialog() {
   renderConflictWindow(state, { force: true });
 }
 
-function conflictCard(action, side, { small = false, faceDown = false, selected = false, index = null } = {}) {
-  const cls = ["rg-conflict-card", "rg-illustrated-conflict-card", `rg-${side}-card`, small ? "small" : "", faceDown ? "face-down" : "", selected ? "selected" : ""].filter(Boolean).join(" ");
+function conflictCard(action, side, { faceDown = false } = {}) {
+  const cls = `rg-illustrated-conflict-card rg-${side}-card${faceDown ? " face-down" : ""}`;
   const art = faceDown ? `${side}-back` : action;
   const label = faceDown ? `${side === "gm" ? "Opposition" : "Ranger"} card · face down` : actionLabel(action);
-  return `<div class="${cls}" ${index !== null ? `data-slot-index="${index}"` : ""}><img src="systems/realm-guard/assets/ui/conflict-cards/${esc(art)}.jpg" alt="${esc(label)}"></div>`;
-}
-
-function dispositionBar(side, data) {
-  const start = Math.max(0, Number(data?.start ?? 0));
-  const current = Math.max(0, Number(data?.current ?? 0));
-  const pct = start ? Math.max(0, Math.min(100, Math.round((current / start) * 100))) : 0;
-  return `<div class="rg-disposition rg-disposition-${side}" ${game.user?.isGM ? `role="button" tabindex="0" data-edit-disposition="${side}" title="GM: correct Disposition"` : ""}><div class="rg-disposition-head"><b>${side === "gm" ? "GM / Opposition" : "Rangers"}</b><strong>${data?.rolled ? `${current} / ${start}` : "Not rolled"}</strong></div><div class="rg-disposition-track"><span style="width:${pct}%"></span></div></div>`;
+  return `<div class="${cls}"><img src="systems/realm-guard/assets/ui/conflict-cards/${esc(art)}.jpg" alt="${esc(label)}"></div>`;
 }
 
 function ownsConflictPlans(state) {
@@ -727,69 +729,29 @@ function setDraft(side, state, plan) {
 function conflictUnarmedLabel() {
   return "Choose equipment…";
 }
-function previousConflictUnarmedLabel() {
-  return profileUnarmedDice() === 0 ? "Unarmed / no tool" : `Unarmed · ${profileUnarmedDice()}D`;
-}
-function conflictUnarmedRuleText() {
-  return profileUnarmedDice() === 0
-    ? "MG1E-family: no universal unarmed / no-tool penalty."
-    : `No valid tool = Unarmed ${profileUnarmedDice()}D.`;
-}
-function conflictUnarmedWarningText() { return "Choose a participant to use their declared equipment."; }
-
 function planWeaponName(actor, state, side, weaponId) {
   if (!actor) return conflictUnarmedLabel();
   return selectedConflictWeapon(actor, state, side, weaponId)?.name ?? conflictUnarmedLabel();
 }
-function planWeaponSummary(actor, state, side) {
-  const selectedId = weaponDraftFor(actor, state, side);
-  const name = planWeaponName(actor, state, side, selectedId);
-  return `<div class="rg-plan-weapon rg-plan-weapon-locked" data-rg-help="This Actor's Conflict Weapon / Tool is declared once for the entire three-Action Exchange. Change it in the Exchange Weapon / Tool section before locking the cards." data-rg-help-title="Exchange Weapon / Tool"><span>Exchange Weapon / Tool</span><b>${esc(name)}</b></div>`;
-}
 function planSlotHtml(side, state, index, planEntry, { editable = false } = {}) {
-  const ownSideView = canPlanSide(state,side);
-  editable = editable && ownSideView;
+  editable = editable && canPlanSide(state,side);
   const locked = Boolean(state.locks?.[side]);
   const revealed = state.revealed?.find(r => r.index === index);
   if (revealed) {
     const action = side === "gm" ? revealed.gmAction : revealed.rangerAction;
-    const actor = side === "ranger" ? actorById(revealed.rangerActorId) : actorById(revealed.gmActorId || state.gm.actorId);
-    const weaponId = side === "gm" ? revealed.gmWeaponId : revealed.rangerWeaponId;
-    return `<div class="rg-plan-slot revealed"><span class="rg-plan-no">${index + 1}</span>${conflictCard(action, side, { small: true })}<div class="rg-plan-summary"><b>${esc(actor?.name ?? "")}</b><span>${esc(planWeaponName(actor, state, side, weaponId))}</span></div></div>`;
+    return `<div class="rg-flow-slot revealed">${conflictCard(action, side)}</div>`;
   }
-  if (locked) {
-    return `<div class="rg-plan-slot locked"><span class="rg-plan-no">${index + 1}</span>${conflictCard("attack", side, { small: true, faceDown: true })}<div class="rg-plan-summary"><b>PLAN LOCKED</b><span>Hidden until reveal</span></div></div>`;
-  }
-  if (!editable) return `<div class="rg-plan-slot waiting"><span class="rg-plan-no">${index + 1}</span>${conflictCard("attack", side, { small: true, faceDown: true })}<div class="rg-plan-summary"><b>WAITING</b><span>Other side is planning</span></div></div>`;
+  if (locked || !editable) return `<div class="rg-flow-slot ${locked ? "locked" : "waiting"}">${conflictCard(null, side, { faceDown: true })}</div>`;
 
   const action = planEntry?.action;
-  if (!action) {
-    return `<div class="rg-plan-slot editable is-empty" data-plan-slot="${index}"><span class="rg-plan-no">${index + 1}</span><div class="rg-plan-empty-state"><i class="fa-regular fa-square-plus"></i><b>Choose an Action</b><span>Pick Attack, Defend, Feint or Maneuver above.</span></div></div>`;
-  }
-
-  const actorId = side === "ranger" ? (planEntry?.actorId || (activeConflictParticipants(state).length === 1 ? activeConflictParticipants(state)[0] : "")) : (planEntry?.actorId || (activeConflictParticipants(state, "gm").length === 1 ? activeConflictParticipants(state, "gm")[0] : ""));
-  const actor = actorById(actorId);
   const ids = activeConflictParticipants(state, side);
-  const actorSelect = ids.length === 1 ? `<div class="rg-plan-field"><span>Acting participant</span><b>${esc(actorById(ids[0])?.name ?? ids[0])}</b></div>` : `<label class="rg-plan-field"><span>Acting participant</span><select class="rg-plan-actor" data-plan-actor="${index}" data-plan-side="${side}"><option value="" ${!actorId ? "selected" : ""}>Choose participant…</option>${ids.map(id => `<option value="${id}" ${actorId === id ? "selected" : ""}>${esc(actorById(id)?.name ?? id)}</option>`).join("")}</select></label>`;
-  const defaultWeaponId = weaponDraftFor(actor, state, side);
-  const canCreate = actor && (game.user?.isGM || actor.isOwner);
-  const custom = canCreate ? `<button type="button" class="rg-plan-custom-tool" data-conflict-custom-tool-actor="${actor.id}" data-side="${side}" title="Create a custom or improvised Conflict Weapon / Tool"><i class="fa-solid fa-plus"></i> Custom Tool</button>` : "";
-  const weaponName = planWeaponName(actor, state, side, defaultWeaponId);
-  const unarmed = !defaultWeaponId || weaponName.startsWith("Unarmed");
-  return `<div class="rg-plan-slot editable has-action ${unarmed ? "is-unarmed" : ""}" data-plan-slot="${index}"><span class="rg-plan-no">${index + 1}</span><div class="rg-plan-action-head">${conflictCard(action, side, { small: true })}<div><b>${esc(actionLabel(action))}</b><span>Action ${index + 1}</span></div></div><div class="rg-plan-fields">${actorSelect}${planWeaponSummary(actor, state, side)}${unarmed ? `<div class="rg-plan-unarmed"><i class="fa-solid fa-triangle-exclamation"></i><span>${esc(conflictUnarmedWarningText())}</span></div>` : ""}</div><button type="button" class="rg-plan-clear" data-clear-plan="${index}" title="Clear this planned Action"><i class="fa-solid fa-xmark"></i></button></div>`;
-}
-
-function weaponPlannerHtml(side, state, editable) {
-  if (!editable) return "";
-  const actorIds = side === "gm" ? [state.gm.actorId] : (state.ranger.participantIds ?? []);
-  const rows = actorIds.map(actorId => {
-    const actor = actorById(actorId); if (!actor) return "";
-    const weapons = availableConflictWeapons(actor, state, side);
-    const selected = weaponDraftFor(actor, state, side);
-    const canCreate = game.user?.isGM || actor.isOwner;
-    return `<div class="rg-conflict-weapon-row rg-conflict-weapon-edit"><b>${esc(actor.name)}</b><select data-conflict-weapon-actor="${actorId}"><option value="" ${!selected ? "selected" : ""}>${esc(conflictUnarmedLabel())}</option>${weapons.map(w => `<option value="${w.id}" ${selected === w.id ? "selected" : ""}>${esc(w.name)}${w.kind === "tool" ? " · Conflict Tool" : " · Gear"}</option>`).join("")}</select>${canCreate ? `<button type="button" data-conflict-custom-tool-actor="${actorId}" data-side="${side}" title="Create a custom/improvised Conflict Weapon or Tool"><i class="fa-solid fa-plus"></i> Custom</button>` : ""}</div>`;
-  }).join("");
-  return `<section class="rg-conflict-weapon-defaults rg-conflict-exchange-tools"><div class="rg-plan-step-head"><div><b><i class="fa-solid fa-wand-sparkles"></i> Exchange Weapon / Tool</b><span>Declare one Weapon / Tool per Actor for this three-Action Exchange.</span></div></div><div class="rg-conflict-weapons"><small class="rg-conflict-weapon-rule"><b>Locked for the Exchange:</b> an Actor uses this same Weapon / Tool on every Action they take in these three cards. A different Weapon / Tool may be declared when the next Exchange begins. ${esc(conflictUnarmedRuleText())}</small>${rows}</div></section>`;
+  const actorId = planEntry?.actorId || (ids.length === 1 ? ids[0] : "");
+  const actorSelect = ids.length === 1 ? `<div class="rg-flow-slot-actor"><span>Acting participant</span><b>${esc(actorById(ids[0])?.name ?? ids[0])}</b></div>` : `<label class="rg-flow-slot-actor"><span>Acting participant</span><select data-plan-actor="${index}" data-plan-side="${side}"><option value="" ${!actorId ? "selected" : ""}>Choose participant…</option>${ids.map(id => `<option value="${id}" ${actorId === id ? "selected" : ""}>${esc(actorById(id)?.name ?? id)}</option>`).join("")}</select></label>`;
+  return `<div class="rg-flow-slot editable" data-plan-slot="${index}">
+    <div class="rg-flow-slot-buttons"><button type="button" data-select-plan-slot="${index}" data-side="${side}" aria-pressed="${activePlanSlot(side, state) === index}">${index + 1} · ${action ? esc(actionLabel(action)) : "Choose card"}</button>
+    ${action ? `<button type="button" data-clear-plan="${index}" aria-label="Clear card ${index + 1}">×</button>` : ""}</div>
+    ${actorSelect}
+  </div>`;
 }
 
 function conflictActionGuideHtml() {
@@ -810,12 +772,10 @@ function planActionChoice(action, side) {
 }
 
 function cardPlannerHtml(side, state, editable) {
-  const ownSideView = canPlanSide(state,side);
-  const plan = ownSideView ? planFor(side, state) : [];
-  const filled = [0,1,2].filter(i => plan[i]?.action).length;
+  const plan = editable ? planFor(side, state) : [];
   return `<div class="rg-card-planner ${editable ? "editable" : "readonly"}">
-    ${editable ? `<div class="rg-plan-step-head"><div><b>Choose three Actions</b><span>Declare each Actor’s Exchange Weapon / Tool above, then choose the three Actions and assign the acting Ranger.</span></div><strong>${filled}/3</strong></div><div class="rg-card-deck">${ACTIONS.map(action => planActionChoice(action, side)).join("")}</div>` : ""}
     <div class="rg-plan-row">${[0,1,2].map(i => planSlotHtml(side, state, i, plan[i], { editable })).join("")}</div>
+    ${editable ? `<div class="rg-card-deck" aria-label="Action cards">${ACTIONS.map(action => planActionChoice(action, side)).join("")}</div>` : ""}
   </div>`;
 }
 
@@ -915,7 +875,7 @@ function controlsHtml(state) {
   return "";
 }
 
-function conflictFlowHtml(state, gmEditable, rangerEditable) {
+function conflictFlowHtml(state, gmEditable, rangerEditable, minimized) {
   const stage = state.stage;
   const acting = stage === "action";
   const planning = ["gmPlan", "rangerPlan", "ready"].includes(stage);
@@ -925,8 +885,10 @@ function conflictFlowHtml(state, gmEditable, rangerEditable) {
   const track = steps.map(name => `<span${name === activeStage ? ' aria-current="step"' : ""}>${name}</span>`).join("");
   const summary = ["ranger", "gm"].map(side => {
     const team = state[side];
-    return `<div class="rg-flow-side ${side}">${dispositionBar(side, team.disposition)}
-      <p>${esc(team.goal || "Goal pending")}</p></div>`;
+    const editable = game.user?.isGM && team.disposition.rolled;
+    return `<div class="rg-flow-side ${side}" ${editable ? `role="button" tabindex="0" data-edit-disposition="${side}" aria-label="Correct ${side === "ranger" ? "Ranger" : "Opposition"} Disposition"` : ""}>
+      <div><b>${side === "ranger" ? "Rangers" : "Opposition"}</b><p>${esc(team.goal || "Goal pending")}</p></div>
+      <strong>${team.disposition.rolled ? `${team.disposition.current} / ${team.disposition.start}` : "Not rolled"}</strong></div>`;
   }).join("");
   const allocation = `${individualDispositionHtml(state)}${individualDispositionHtml(state, "gm")}`;
   let content = controlsHtml(state);
@@ -946,14 +908,15 @@ function conflictFlowHtml(state, gmEditable, rangerEditable) {
     conflictHistoryHtml(state)
   ].filter(Boolean).join("");
   return `<header class="rg-conflict-titlebar" data-conflict-drag>
-    <div><span>REALM GUARD · LEGACY MIXED</span><h2>${esc(state.name)}</h2><small>${esc(conflictTypeLabel(state.type))} · Exchange ${state.exchange}</small></div>
-    <div class="rg-conflict-window-actions"><button type="button" data-conflict-action="close" aria-label="Minimize or restore Conflict"><i class="fa-solid fa-window-minimize"></i></button></div>
+    <div><span>REALM GUARD · LEGACY MIXED</span><h2>Conflict</h2></div>
+    <div class="rg-flow-context"><b>${esc(state.name)}</b><small>${esc(conflictTypeLabel(state.type))} · Exchange ${state.exchange}</small></div>
+    <div class="rg-conflict-window-actions"><button type="button" data-conflict-action="close" aria-label="Minimize or restore Conflict">${minimized ? "+" : "−"}</button></div>
   </header>
   <div class="rg-conflict-body">
     <nav class="rg-flow-track" aria-label="Conflict progress">${track}</nav>
     <div class="rg-flow-sides">${summary}</div>
     <section class="rg-flow-stage" aria-label="${esc(activeStage)}">
-      ${stage === "equipment" || stage === "compromise" ? "" : `<h3>${esc(acting && activeStage === "Review" ? "Review action result" : stageLabel(stage))}</h3>`}
+      ${planning || ["equipment", "action", "compromise"].includes(stage) ? "" : `<h3>${esc(stageLabel(stage))}</h3>`}
       ${content}
     </section>
     ${extra ? `<details class="rg-flow-extra rg-conflict-instructions" data-view-key="guidance"><summary>Details &amp; history</summary>${extra}</details>` : ""}
@@ -970,16 +933,14 @@ function renderConflictWindow(state = currentState(), { force = false } = {}) {
   if (!force && dismissedConflictId === state.id && !old) return;
   let root = old;
   if (!root) {
-    root = document.createElement("section"); root.id = WINDOW_ID; root.className = "rg-conflict-window rg-legacy-polish"; document.body.append(root);
+    root = document.createElement("section"); root.id = WINDOW_ID; root.className = "rg-conflict-flow"; document.body.append(root);
   }
   root.dataset.stage = state.stage;
   root.dataset.conflictId = state.id;
-  root.classList.add("rg-conflict-flow");
-  root.classList.toggle("rg-conflict-ending", state.stage === "compromise");
   if (state.stage === "compromise") root.classList.remove("minimized");
   const gmEditable = state.stage === "gmPlan" && canPlanSide(state,"gm") && !state.locks.gm;
   const rangerEditable = state.stage === "rangerPlan" && canPlanSide(state,"ranger") && !state.locks.ranger;
-  root.innerHTML = conflictFlowHtml(state, gmEditable, rangerEditable);
+  root.innerHTML = conflictFlowHtml(state, gmEditable, rangerEditable, root.classList.contains("minimized"));
   bindWindowEvents(root, state);
   restoreConflictView(root, savedView);
 }
@@ -987,29 +948,31 @@ function renderConflictWindow(state = currentState(), { force = false } = {}) {
 function bindWindowEvents(root, state) {
   for(const bar of root.querySelectorAll("[data-edit-disposition]")){const run=()=>void editTeamDisposition(bar.dataset.editDisposition,state);bar.addEventListener("click",run);bar.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();run();}});}
   root.querySelector("[data-conflict-action=\"dismiss\"]")?.addEventListener("click",()=>{dismissedConflictId=state.id;root.remove();});
-  root.querySelector('[data-conflict-action="close"]')?.addEventListener("click", () => {
-    root.classList.toggle("minimized");
-    const icon = root.querySelector('[data-conflict-action="close"] i');
-    if (icon) icon.className = root.classList.contains("minimized") ? "fa-solid fa-window-maximize" : "fa-solid fa-window-minimize";
+  root.querySelector('[data-conflict-action="close"]')?.addEventListener("click", event => {
+    event.currentTarget.textContent = root.classList.toggle("minimized") ? "+" : "−";
   });
   root.querySelector('[data-conflict-action="abort"]')?.addEventListener("click", () => void abortConflict());
+  root.querySelectorAll("[data-select-plan-slot]").forEach(button => button.addEventListener("click", () => {
+    focusPlanSlot(button.dataset.side, state, Number(button.dataset.selectPlanSlot));
+    for (const slot of root.querySelectorAll("[data-select-plan-slot]")) slot.setAttribute("aria-pressed", String(slot === button));
+  }));
   root.querySelectorAll(".rg-card-deck [data-action-card]").forEach(button => button.addEventListener("click", () => {
     const side = state.stage === "gmPlan" && canPlanSide(state,"gm") ? "gm" : state.stage === "rangerPlan" && canPlanSide(state,"ranger") ? "ranger" : null;
     if (!side) return;
     const plan = [...planFor(side, state)];
-    const index = plan.findIndex(entry => !entry?.action);
-    const slot = index >= 0 ? index : (plan.length < 3 ? plan.length : -1);
-    if (slot < 0) return ui.notifications.warn("Realm Guard: Clear a plan slot before choosing another card.");
+    const slot = activePlanSlot(side, state);
     const actorId = side === "ranger" ? (plan[slot]?.actorId || (activeConflictParticipants(state).length === 1 ? activeConflictParticipants(state)[0] : "")) : (activeConflictParticipants(state, "gm").length === 1 ? activeConflictParticipants(state, "gm")[0] : "");
     const actor = actorById(actorId);
     plan[slot] = { action: button.dataset.actionCard, actorId, weaponId: plan[slot]?.weaponId ?? weaponDraftFor(actor, state, side) };
     setDraft(side, state, plan);
+    focusPlanSlot(side, state, [0, 1, 2].find(index => !plan[index]?.action) ?? slot);
     renderConflictWindow(state, { force: true });
+    root.querySelector(`.rg-card-deck [data-action-card="${button.dataset.actionCard}"]`)?.focus({ preventScroll: true });
   }));
   root.querySelectorAll("[data-clear-plan]").forEach(button => button.addEventListener("click", () => {
     const side = state.stage === "gmPlan" && canPlanSide(state,"gm") ? "gm" : "ranger";
     const plan = [...planFor(side, state)];
-    const index = Number(button.dataset.clearPlan); plan[index] = null; setDraft(side, state, plan); renderConflictWindow(state, { force: true });
+    const index = Number(button.dataset.clearPlan); plan[index] = null; setDraft(side, state, plan); focusPlanSlot(side, state, index); renderConflictWindow(state, { force: true });
   }));
   root.querySelectorAll("[data-plan-actor]").forEach(select => select.addEventListener("change", () => {
     const side = select.dataset.planSide || "ranger";
@@ -2319,7 +2282,16 @@ export function openConflictWindow() {
   dismissedConflictId = null; renderConflictWindow(state, { force: true });
 }
 
-function planningHtml(state, gmEditable, rangerEditable) { return `<div class="rg-conflict-plans"><section class="rg-side-plan gm ${gmEditable ? "is-active-plan" : ""}"><h3><span><i class="fa-solid fa-eye"></i> GM / OPPOSITION PLAN</span><small>${state.locks.gm ? "LOCKED" : gmEditable ? "PLANNING NOW" : "HIDDEN / WAITING"}</small></h3>${cardPlannerHtml("gm", state, gmEditable)}</section><section class="rg-side-plan ranger ${rangerEditable ? "is-active-plan" : ""}"><h3><span><i class="fa-solid fa-tree"></i> RANGER PLAN</span><small>${state.locks.ranger ? "LOCKED" : rangerEditable ? "PLANNING NOW" : "HIDDEN / WAITING"}</small></h3>${cardPlannerHtml("ranger", state, rangerEditable)}</section></div>`; }
+function planningHtml(state, gmEditable, rangerEditable) {
+  const hands = ["ranger", "gm"].map(side => `<section class="rg-side-plan ${side}">
+    <b>${side === "ranger" ? "Players · Rangers" : "GM · Opposition"}</b>
+    ${cardPlannerHtml(side, state, false)}
+    <small>${state.locks[side] ? "Plan locked" : "Choosing cards"}</small>
+  </section>`).join("");
+  const editing = rangerEditable ? "ranger" : gmEditable ? "gm" : null;
+  return `<div class="rg-conflict-plans"><div class="rg-flow-hands">${hands}</div>
+    ${editing ? `<section class="rg-flow-card-editor"><h3>Choose three cards</h3>${cardPlannerHtml(editing, state, true)}</section>` : ""}</div>`;
+}
 
 function canEditEquipment(state, side, user = game.user) {
   if (state.stage !== "equipment" || !["gm", "ranger"].includes(side) || state.equipmentLocks?.[side]) return false;
@@ -2335,7 +2307,7 @@ function equipmentHtml(state) {
       const actor = actorById(id), selected = weaponDraftFor(actor,state,side);
       return `<div class="rg-equipment-row"><b>${esc(actor?.name ?? id)}</b>${editable && !locked ? `<select data-conflict-weapon-actor="${id}" data-side="${side}" aria-label="Equipment for ${esc(actor?.name)}"><option value="">Choose equipment…</option>${availableConflictWeapons(actor,state,side).map(item=>`<option value="${item.id}" ${selected === item.id ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select><button type="button" data-conflict-custom-tool-actor="${id}" data-side="${side}">Custom</button>` : `<span>${esc(locked || (selected && game.user?.isGM) ? planWeaponName(actor, state, side, locked ? state.weaponIds?.[id] : selected) : "Choosing equipment…")}</span>`}</div>`;
     }).join("")}${editable && !locked ? `<button type="button" data-conflict-action="lock-equipment" data-side="${side}">Confirm equipment</button>` : locked ? "<p>Equipment confirmed</p>" : ""}</section>`;
-  }).join("")}</div><details><summary>How equipment works</summary><p>Inventory items do not receive invented bonuses. Use Custom to enter a GM-agreed effect, for example travel boots +1D. Maneuver can disable that declared tool without deleting the inventory item.</p></details></section>`;
+  }).join("")}</div><details><summary>How equipment works</summary><p><b>Exchange Weapon / Tool:</b> Locked for the Exchange. An Actor uses the same declared tool for all three actions. Use Custom for a GM-agreed effect. Maneuver can disable the tool for this conflict.</p></details></section>`;
 }
 async function lockEquipment(side, state) {
   return requestEquipmentChange("submitEquipment", state, side);

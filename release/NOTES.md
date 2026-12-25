@@ -1,9 +1,7 @@
-# 1.13.22 — Legacy Mixed Conflict workflow
+# 1.13.23 — Legacy Mixed Conflict table
 
-- The new step-by-step Conflict window replaces the previous Legacy Mixed window, including for conflicts already in progress.
-- Enter both goals alongside the roster when setting up a conflict. With both goals entered, setup opens directly at Starting Disposition.
-- The planning view shows illustrated cards, and each side's locked cards stay face down. The action view shows only the revealed pair.
-- The GM who holds the plans can take over Ranger planning. Both sides use the standard roll window, and the GM confirms results before Disposition changes.
-- The update applies to Legacy Mixed. Other rule profiles continue to use their existing Conflict workflow.
+- Legacy Mixed now opens a dark Conflict table with two team panels, a progress indicator and a dedicated area for the current step.
+- Choose a numbered slot, assign the acting character and select an illustrated action card. Replace or clear individual choices before locking the plan. Each side has its own card backs.
+- Setup and Conflict rolls use the same dark theme. Other rolls keep their usual appearance.
 
-The Conflict browser fixture and regression suite cover the new workflow. A multiplayer test in Foundry is pending. The Trait option that gives the opponent +2D is not available in the Conflict roll window.
+The browser test uses simulated Foundry clients. Live multiplayer validation is still pending. The Trait option to give the opponent +2D remains unavailable in Conflict.

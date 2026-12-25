@@ -50,6 +50,23 @@ try {
  await attackCard.hover();
  assert.equal(await attackNote.isVisible(), true);
  await attackCard.locator('img').evaluate(img => img.decode());
+ assert.deepEqual(await page.locator('#rg-conflict-window').evaluate(element => {
+   const style = getComputedStyle(element);
+   return [element.classList.contains('rg-conflict-window'), style.backgroundColor, style.borderRadius];
+ }), [false, 'rgb(37, 34, 26)', '0px']);
+ if (process.env.PLAYTEST_CONFLICT_PREVIEW) {
+   const originalViewport = page.viewportSize();
+   await page.setViewportSize({width:1280,height:1120});
+   await page.mouse.move(0, 0);
+   await page.locator('.rg-conflict-body').evaluate(body => { body.scrollTop = 0; });
+   await page.locator('#rg-conflict-window').screenshot({path:process.env.PLAYTEST_CONFLICT_PREVIEW});
+   await page.setViewportSize(originalViewport);
+ }
+ for (const width of [736, 420]) {
+   await page.setViewportSize({width,height:800});
+   assert.ok(await page.locator('.rg-conflict-body').evaluate(body => body.scrollWidth <= body.clientWidth));
+ }
+ await page.setViewportSize({width:1280,height:800});
  const waitingBacks = page.locator('.rg-side-plan.ranger .face-down img');
  assert.equal(await waitingBacks.count(), 3);
  assert.deepEqual(await waitingBacks.evaluateAll(images => [...new Set(images.map(image => image.getAttribute('src')))]), [
@@ -131,7 +148,7 @@ try {
    await page.evaluate(async scenario=>{const s=baseState();s.stage='compromise';s.outcome={winner:scenario.winner};s.gm.participantIds=scenario.ids;s.gm.actorId=scenario.ids[0];s.gm.temporaryOpponents=scenario.temporary??[];await conflict.setPublicState(s);conflict.renderConflictWindow(s,{force:true});},scenario);
    assert.match(await page.locator('.rg-compromise-panel p').first().textContent(),new RegExp(scenario.names.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
    assert.equal(await page.locator('.rg-compromise-panel danger').count(),0,'Names are escaped');
-   await page.locator('.rg-conflict-ending').screenshot({path:'output/playtest-followup/qa11-conflict-winner.png'});
+   if (process.env.PLAYTEST_SCREENSHOT) await page.locator('.rg-conflict-flow[data-stage="compromise"]').screenshot({path:process.env.PLAYTEST_SCREENSHOT.replace(/\.png$/, '-compromise.png')});
    await page.evaluate(async()=>{document.querySelector('#rg-conflict-compromise-text').value='Agreed outcome';await conflict.finishConflict(conflict.currentState());});
    assert.equal(await page.locator('.rg-conflict-complete-card .rg-conflict-outcome strong').last().textContent(),scenario.names);
  }
@@ -162,7 +179,7 @@ try {
    if(next.stage!=='ready'||next.revealed.length!==0)return false;
    conflict.renderConflictWindow(next,{force:true});
    const ranger=document.querySelector('.rg-side-plan.ranger');
-   if(ranger.querySelector('.own-plan,.editable')||ranger.querySelectorAll('.rg-plan-slot.locked').length!==3)return false;
+   if(ranger.querySelector('.own-plan,.editable')||ranger.querySelectorAll('.rg-flow-slot.locked').length!==3)return false;
    if(!document.querySelector('[data-conflict-action="reveal"]'))return false;
    await conflict.revealCurrentAction(next);
    const revealed=conflict.currentState();
@@ -258,6 +275,7 @@ try {
  await page.locator('[name="type"]').selectOption('argument');
  await page.locator('[name="gmGoal"]').fill('Delay the council');
  await page.locator('[name="rangerGoal"]').fill('Get the council’s support');
+ if (process.env.PLAYTEST_CONFLICT_PREVIEW) await page.locator('#qa3-dialog form').screenshot({path:process.env.PLAYTEST_CONFLICT_PREVIEW.replace(/\.png$/, '-setup.png')});
  await page.locator('[data-dialog-action="start"]').click();await page.evaluate(()=>startPromise);
  assert.equal(await page.locator('.rg-conflict-flow [aria-current="step"]').textContent(), 'Disposition');
  assert.equal(await page.locator('.rg-conflict-plans').count(), 0);
@@ -464,6 +482,7 @@ try {
  const conflictSource = page.locator('[name="conflictSource"]');
  await conflictSource.waitFor();
  assert.match(await conflictSource.locator('option:checked').textContent(), /Scout.*Suggested/);
+ if (process.env.PLAYTEST_CONFLICT_PREVIEW) await page.locator('#qa3-dialog form').screenshot({path:process.env.PLAYTEST_CONFLICT_PREVIEW.replace(/\.png$/, '-roll.png')});
  await page.locator('[name="extraDice"]').fill('2');
  await conflictSource.selectOption('fighter');
  assert.match(await page.locator('.rg-conflict-standard-roll .rg-roll-dialog-head').textContent(), /Fighter/);
@@ -533,7 +552,7 @@ try {
  }
  await page.getByRole('button',{name:'Lock Ranger Cards',exact:true}).click();
  await page.getByRole('button',{name:'Flip Action 1',exact:true}).waitFor();
- assert.equal(await page.locator('.rg-plan-slot.locked .face-down').count(), 6);
+ assert.equal(await page.locator('.rg-flow-slot.locked .face-down').count(), 6);
  await page.getByRole('button',{name:'Flip Action 1',exact:true}).click();
  await page.locator('.rg-current-action .rg-illustrated-conflict-card').first().waitFor();
  assert.equal(await page.locator('.rg-illustrated-conflict-card').count(), 2);

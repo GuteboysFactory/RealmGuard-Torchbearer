@@ -179,7 +179,8 @@ assert.ok(conflicts.includes("activeConflictPolicy().presentation.showTalents"),
 assert.ok(conflicts.includes("familyConflictActionSkills"), "Conflict action skills must route through profile capabilities.");
 assert.ok(conflicts.includes("familyConflictDispositionPlan"), "Conflict disposition must route through profile capabilities.");
 assert.ok(conflicts.includes("function conflictUnarmedLabel()"));
-assert.ok(conflicts.includes("profileUnarmedDice()"), "Unarmed/no-tool must use the profile policy.");
+const baselineConflict = fs.readFileSync("module/baseline-1.13.1/conflicts.mjs", "utf8");
+assert.ok(baselineConflict.includes("profileUnarmedDice()"), "Non-Legacy unarmed guidance must use the profile policy.");
 
 const m5 = fs.readFileSync("module/m5-conflict-live-handoff.mjs","utf8");
 assert.equal(m5.includes("isStrictRealmGuard"), false, "M10B.5 retires Strict identity routing from M5 conflict handoff.");

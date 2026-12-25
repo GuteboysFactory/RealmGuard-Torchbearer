@@ -1142,6 +1142,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
         ...(response || legacyMixedPolishEnabled() ? { position: { width: Math.min(640, (globalThis.innerWidth ?? 680)-32) } } : {}),
         render: (_event, dialog) => {
           if (conflictSources) {
+            dialog.element.classList.add("rg-flow-dialog");
             const picker = dialog.element.querySelector('[name="conflictSource"]');
             const detail = dialog.element.querySelector(".rg-roll-conflict-options");
             const showSource = () => {

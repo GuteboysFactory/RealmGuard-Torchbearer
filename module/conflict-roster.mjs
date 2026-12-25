@@ -14,22 +14,31 @@ export async function chooseConflictRoster(types) {
   const previewId=beginConflictSetupPreview();
   const selected = { ranger: initialConflictRangers(), gm: [] };
   const custom = [];
+  const teams = ["ranger", "gm"].map(side => {
+    const opposition = side === "gm";
+    return `<section class="rg-conflict-roster" data-roster-side="${side}">
+      <h3>${opposition ? "Opposition" : "Rangers"}</h3>
+      <label>${opposition ? "Opposition goal" : "Ranger goal"}<input name="${side}Goal" maxlength="160" placeholder="${opposition ? "What does the opposition want?" : "What do the Rangers want?"}"></label>
+      <div data-roster-chips></div>
+      <label>Search characters or NPCs<input type="search" data-roster-search autocomplete="off" placeholder="Search by name…"></label>
+      <div data-roster-results></div>
+      ${opposition
+        ? `<label>Opposition controlled by<select name="oppositionControl"><option value="gm">GM</option><option value="player">Player Captain (PvP)</option></select></label>
+          <label data-opposition-captain hidden>Opposition Captain<select name="oppositionCaptainId"></select></label>
+          <details class="rg-custom-opponent"><summary>Create temporary opponent</summary><label>Name<input data-custom-name maxlength="100" placeholder="Storm, pursuer, rival…"></label><label>Dice pool<input data-custom-rating type="number" min="1" max="30" step="1" value="4"></label><button type="button" data-custom-add>Add temporary opponent</button><small>Only exists in this conflict. No Actor or Contact is created.</small></details>`
+        : '<label>Player team Captain<select name="captainId" data-conflict-captain></select></label>'}
+    </section>`;
+  }).join("");
   const content = `<div class="rg-conflict-setup rg-conflict-setup-simple rg-conflict-flow-setup">
     <div class="rg-conflict-setup-grid"><label>Conflict name<input name="name" value="Realm Guard Conflict" maxlength="100"></label><label>Conflict type<select name="type">${Object.entries(types).map(([id,type])=>`<option value="${id}">${esc(type.label)}</option>`).join("")}</select></label></div>
-    <div class="rg-conflict-roster-columns">${["gm","ranger"].map(side=>`<section class="rg-conflict-roster" data-roster-side="${side}"><h3>${side==="gm"?"Opponents / GM":"Rangers / Players"}</h3><div data-roster-chips></div><label>Search characters or NPCs<input type="search" data-roster-search autocomplete="off" placeholder="Search by name…"></label><div data-roster-results></div>${side==="gm"?'<details class="rg-custom-opponent"><summary>Create temporary opponent</summary><label>Name<input data-custom-name maxlength="100" placeholder="Storm, pursuer, rival…"></label><label>Dice pool<input data-custom-rating type="number" min="1" max="30" step="1" value="4"></label><button type="button" data-custom-add>Add temporary opponent</button><small>Only exists in this conflict. No Actor or Contact is created.</small></details>':''}</section>`).join("")}</div>
-    <div class="rg-conflict-roster-columns">
-      <label>Opposition goal<input name="gmGoal" maxlength="160" placeholder="What does the opposition want?"></label>
-      <label>Ranger goal<input name="rangerGoal" maxlength="160" placeholder="What do the Rangers want?"></label>
-      <label>Opposition controlled by<select name="oppositionControl"><option value="gm">GM</option><option value="player">Player Captain (PvP)</option></select></label>
-      <label>Player team Captain<select name="captainId" data-conflict-captain></select></label>
-      <label data-opposition-captain hidden>Opposition Captain<select name="oppositionCaptainId"></select></label>
-    </div>
+    <div class="rg-conflict-roster-columns">${teams}</div>
     <details><summary>Other conflict options</summary><label>Other conflict base<select name="otherBaseKey">${["health","will","nature","resources","circles"].map(key=>`<option value="${key}">${key}</option>`).join("")}</select></label></details>
   </div>`;
   let result;
   try { result = await foundry.applications.api.DialogV2.wait({window:{title:"Realm Guard · Start Conflict",resizable:true},position:{width:800},content,modal:false,rejectClose:false,
     render:(_event,dialog)=>{
       const root=dialog.element?.querySelector('.rg-conflict-setup-simple');if(!root||root.dataset.bound)return;root.dataset.bound="true";
+      dialog.element.classList.add("rg-flow-dialog");
       const actor=id=>game.actors.get(id)??custom.find(row=>row.id===id);
       const setupControl=root.querySelector('[name="oppositionControl"]');
       const oppositionCaptain=root.querySelector('[data-opposition-captain]');
