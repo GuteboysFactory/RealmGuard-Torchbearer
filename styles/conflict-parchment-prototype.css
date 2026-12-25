@@ -646,3 +646,75 @@
 @media (pointer: coarse) {
   .rg-conflict-window .rg-plan-card-info > summary { width: 44px; height: 44px; }
 }
+
+.rg-conflict-window.rg-conflict-flow {
+  width: min(840px, calc(100vw - 24px));
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+  border-radius: 0;
+}
+.rg-conflict-window.rg-conflict-flow:not(.minimized) {
+  height: auto;
+  max-height: 92vh;
+}
+.rg-conflict-window.rg-conflict-flow .rg-conflict-titlebar {
+  padding: 10px 16px;
+}
+.rg-conflict-flow .rg-conflict-body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.rg-conflict-flow.minimized .rg-conflict-body { display: none; }
+.rg-flow-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid #ae9262;
+  padding-block-end: 7px;
+}
+.rg-flow-track > span { padding: 4px 8px; color: #594325; font-size: .79rem; }
+.rg-flow-track > [aria-current="step"] { background: #355039; color: #fff0cf; font-weight: 700; }
+.rg-flow-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.rg-flow-side {
+  min-width: 0;
+  border: 1px solid #b39a69;
+  background: #f5e8ca;
+}
+.rg-flow-side p { margin: 0; padding: 0 9px 6px; color: #4a3922; overflow-wrap: anywhere; }
+.rg-conflict-window.rg-conflict-flow .rg-flow-side .rg-disposition {
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 6px 9px;
+}
+.rg-flow-side .rg-disposition-track { display: none; }
+.rg-flow-stage {
+  background: #f8edcf;
+  border: 1px solid #b49b6a;
+  padding: 10px;
+  min-width: 0;
+}
+.rg-flow-stage > h3 { margin: 0 0 9px; color: #30261a; }
+.rg-flow-extra { border-top: 1px solid #ad9366; padding-top: 6px; }
+.rg-conflict-flow .rg-conflict-plans { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.rg-conflict-flow .rg-conflict-plans .is-active-plan { order: -1; }
+.rg-conflict-flow .rg-conflict-plans .rg-side-plan:not(.is-active-plan) .rg-plan-summary { display: none; }
+.rg-conflict-flow .rg-conflict-plans .rg-side-plan:not(.is-active-plan) .rg-plan-slot {
+  display: flex;
+  justify-content: center;
+  min-height: 0;
+  padding: 5px;
+}
+.rg-conflict-flow .rg-conflict-plans .rg-side-plan:not(.is-active-plan) .rg-plan-slot .small {
+  width: 42px;
+  flex-basis: 42px;
+}
+.rg-conflict-flow .rg-current-action .rg-action-clash { display: none; }
+.rg-conflict-flow .rg-action-versus-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.rg-conflict-flow .rg-action-side > .rg-illustrated-conflict-card { width: min(100%, 112px); min-height: 0; }
+.rg-conflict-flow-setup [hidden] { display: none !important; }
+@media (max-width: 580px) {
+  .rg-flow-stage { padding: 7px; }
+  .rg-conflict-flow .rg-action-versus-grid { grid-template-columns: 1fr; }
+}

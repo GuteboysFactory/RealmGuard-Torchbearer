@@ -91,6 +91,7 @@ try {
    game.user=fx.gm;const s=baseState();s.stage='action';s.revealed=[{index:0,gmAction:'attack',rangerAction:'attack',rangerActorId:'ranger',gmMode:'independent',rangerMode:'independent'}];
    await conflict.setPublicState(s);await conflict.setPrivateState({conflictId:s.id,gmPlan:Array.from({length:3},()=>({action:'attack',actorId:'enemy'})),rangerPlan:Array.from({length:3},()=>({action:'attack',actorId:'ranger2'}))});
    await Promise.all([conflict.gmApplyActionRoll({side:'gm',exchange:1,actionIndex:0,roll:{actorId:'enemy',skillName:'Fighter',successes:2,pool:3,faces:[4,4,1]}},s),conflict.gmApplyActionRoll({side:'ranger',exchange:1,actionIndex:0,roll:{actorId:'ranger',skillName:'Fighter',successes:3,pool:3,faces:[4,4,4]}},s)]);
+   await conflict.handleWindowAction('confirm-result', undefined, conflict.currentState());
    const next=conflict.currentState();return next.gm.disposition.current===5&&next.ranger.disposition.current===6&&next.currentIndex===1;
  }));
  assert.ok(await page.evaluate(async()=>{
@@ -104,6 +105,7 @@ try {
    await conflict.setPublicState(s);await conflict.setPrivateState({conflictId:s.id,gmPlan:Array.from({length:3},()=>({action:'attack',actorId:'enemy'})),rangerPlan:Array.from({length:3},()=>({action:'attack',actorId:'ranger2'}))});
    await conflict.gmApplyActionRoll({side:'gm',exchange:1,actionIndex:0,roll:{actorId:'enemy',roleId:'fighter',skillName:'Fighter',successes:1,pool:3,faces:[4,1,1],natureTap:true,natureScope:'against'}},s);
    await conflict.gmApplyActionRoll({side:'ranger',exchange:1,actionIndex:0,roll:{actorId:'ranger',roleId:'fighter',skillName:'Fighter',successes:3,pool:3,faces:[4,4,4]}},s);
+   await conflict.handleWindowAction('confirm-result', undefined, conflict.currentState());
    if(conflict.currentState().stage!=='compromise')return false;
    const nature=game.actors.get('enemy').system.attributes.nature.value;
    const learning=JSON.stringify(game.actors.get('ranger').items.get('fighter').system.learning);
@@ -165,9 +167,9 @@ try {
    await conflict.revealCurrentAction(next);
    const revealed=conflict.currentState();
    conflict.renderConflictWindow(revealed,{force:true});
-   if(revealed.revealed.length!==1||document.querySelectorAll('.rg-side-plan.ranger .revealed').length!==1||document.querySelectorAll('.rg-side-plan.ranger .locked').length!==2)return false;
+   if(revealed.revealed.length!==1||document.querySelectorAll('.rg-current-action .rg-illustrated-conflict-card').length!==2||document.querySelector('.rg-side-plan'))return false;
    game.user=fx.player;conflict.renderConflictWindow(revealed,{force:true});
-   if(document.querySelectorAll('.rg-side-plan.gm .revealed').length!==1||document.querySelectorAll('.rg-side-plan.gm .locked').length!==2)return false;
+   if(document.querySelectorAll('.rg-current-action .rg-illustrated-conflict-card').length!==2||document.querySelector('.rg-side-plan'))return false;
    game.user=fx.observer;conflict.renderConflictWindow(revealed,{force:true});
    return !document.querySelector('.rg-side-plan .own-plan');
  }));
@@ -253,7 +255,12 @@ try {
  await gmRoster.locator('summary').click();
  for(const name of ['Rain','Wind']){await gmRoster.locator('[data-custom-name]').fill(name);await gmRoster.locator('[data-custom-add]').click();}
  await gmRoster.locator('[data-roster-search]').fill('enemy');await gmRoster.locator('[data-add="enemy"]').click();
- await page.locator('[name="type"]').selectOption('argument');await page.locator('[data-dialog-action="start"]').click();await page.evaluate(()=>startPromise);
+ await page.locator('[name="type"]').selectOption('argument');
+ await page.locator('[name="gmGoal"]').fill('Delay the council');
+ await page.locator('[name="rangerGoal"]').fill('Get the council’s support');
+ await page.locator('[data-dialog-action="start"]').click();await page.evaluate(()=>startPromise);
+ assert.equal(await page.locator('.rg-conflict-flow [aria-current="step"]').textContent(), 'Disposition');
+ assert.equal(await page.locator('.rg-conflict-plans').count(), 0);
  assert.deepEqual(await page.evaluate(()=>({actors:game.actors.size===beforeActorCount,opponents:conflict.currentState().gm.participantIds.length,temporary:conflict.currentState().gm.temporaryOpponents.length})),{actors:true,opponents:3,temporary:2});
  console.log("// Starting Disposition opens");
  // Starting Disposition opens the ordinary roll dialog directly, including its normal choices.
@@ -407,16 +414,12 @@ try {
    await conflict.releaseDispositionRoll({side:'gm',claimToken:'first'},s,fx.gm);return results;
  }),[true,false]);
  await page.evaluate(()=>{fx.dice.push([4,4]);window.teamGmPromise=conflict.rollDisposition('gm',conflict.currentState());});
- await page.locator('.rg-roll-dialog').waitFor();await page.evaluate(()=>conflict.rollDisposition('gm',conflict.currentState()));assert.equal(await page.locator('.rg-roll-dialog').count(),1);
+ await page.locator('.rg-conflict-standard-roll').waitFor();await page.evaluate(()=>conflict.rollDisposition('gm',conflict.currentState()));assert.equal(await page.locator('.rg-conflict-standard-roll').count(),1);
  await page.locator('[data-dialog-action="roll"]').click();await page.evaluate(()=>teamGmPromise);
  assert.equal(await page.evaluate(()=>conflict.currentState().gm.disposition.current),6);
  await page.evaluate(()=>{game.user=fx.player;fx.dice.push([4,4,4]);window.teamPlayerPromise=conflict.rollDisposition('ranger',conflict.currentState());});
- await page.locator('[name="sourceQuery"]').waitFor();assert.equal(await page.locator('[name="sourceQuery"]').inputValue(),'');
- await page.locator('[name="sourceQuery"]').fill('F');
- assert.equal(await page.locator('[data-dialog-action="continue"]').isDisabled(),true);
- await page.locator('.rg-roll-source-results').getByRole('button',{name:/Fighter/}).click();
- await page.locator('[data-dialog-action="continue"]').click();
- await page.locator('.rg-roll-dialog').waitFor();await page.locator('[data-dialog-action="roll"]').click();
+ await page.locator('[name="conflictSource"]').selectOption('fighter');
+ await page.locator('.rg-conflict-standard-roll').waitFor();await page.locator('[data-dialog-action="roll"]').click();
  await page.waitForFunction(()=>transportMessages.some(message=>message.intent==='reserveDispositionRoll'));
  await page.evaluate(async()=>{game.user=fx.gm;await conflict.onSocket(transportMessages.find(message=>message.intent==='reserveDispositionRoll'));});
  await page.evaluate(async()=>{game.user=fx.player;await conflict.onSocket(transportMessages.find(message=>message.type==='conflict-disposition-reply'));});
@@ -438,10 +441,8 @@ try {
  assert.deepEqual(await page.locator('.rg-conflict-admin button').evaluateAll(buttons=>buttons.map(button=>button.dataset.conflictAction)),['back','abort']);
  // Skill choice stays manual during action rolls too, including an off-list Skill.
  await page.evaluate(async()=>{const s=conflict.currentState();s.stage='action';s.revealed=[{index:0,gmAction:'attack',rangerAction:'attack',rangerActorId:'ranger',gmActorId:'enemy',gmMode:'independent',rangerMode:'independent'}];await conflict.setPublicState(s);game.user=fx.player;window.manualActionPromise=conflict.rollCurrentAction('ranger',s);});
- await page.locator('[name="sourceQuery"]').waitFor();assert.equal(await page.locator('[name="sourceQuery"]').inputValue(),'');
- await page.locator('[name="sourceQuery"]').fill('F');
- await page.locator('.rg-roll-source-results').getByRole('button',{name:/Fighter/}).click();
- await page.locator('[data-dialog-action="continue"]').click();await page.locator('.rg-roll-dialog').waitFor();
+ await page.locator('[name="conflictSource"]').selectOption('fighter');
+ await page.locator('.rg-conflict-standard-roll').waitFor();
  assert.equal(await page.locator('.rg-roll-dialog [name="tapNature"]').isDisabled(),true,'Tap Nature explains the lack of Persona');
  await page.locator('[data-dialog-action="cancel"]').click();await page.evaluate(()=>manualActionPromise);
  // A solo player receives the team total directly, without a distribution screen.
@@ -453,7 +454,6 @@ try {
    game.user = fx.gm;
    const state = baseState();
    state.id = "new-conflict";
-   state.reviewActions = true;
    state.stage = "action";
    state.revealed = [{ index: 0, gmAction: "attack", rangerAction: "attack", gmActorId: "enemy", rangerActorId: "ranger", gmMode: "independent", rangerMode: "independent" }];
    await conflict.setPublicState(state);
@@ -514,6 +514,29 @@ try {
    const current = conflict.currentState();
    return [current.stage, current.gm.disposition.current, current.outcome.winner];
  }), ["compromise", 0, "ranger"]);
+
+ // A GM can explicitly take over planning without showing either locked hand.
+ await page.evaluate(async () => {
+   const state = baseState();
+   state.id = "gm-help";
+   state.stage = "rangerPlan";
+   state.locks.gm = true;
+   await conflict.setPublicState(state);
+   await conflict.setPrivateState({ conflictId: state.id, gmPlan: Array.from({length:3}, () => ({action:"attack",actorId:"enemy"})) });
+   conflict.renderConflictWindow(state, { force:true });
+ });
+ assert.equal(await page.locator('.rg-card-deck').count(), 0);
+ await page.getByRole('button',{name:'Plan for Rangers',exact:true}).click();
+ for (const [index, actorId] of ['ranger','ranger2','ranger'].entries()) {
+   await page.locator('.rg-card-deck [data-action-card="defend"]').click();
+   await page.locator(`[data-plan-side="ranger"][data-plan-actor="${index}"]`).selectOption(actorId);
+ }
+ await page.getByRole('button',{name:'Lock Ranger Cards',exact:true}).click();
+ await page.getByRole('button',{name:'Flip Action 1',exact:true}).waitFor();
+ assert.equal(await page.locator('.rg-plan-slot.locked .face-down').count(), 6);
+ await page.getByRole('button',{name:'Flip Action 1',exact:true}).click();
+ await page.locator('.rg-current-action .rg-illustrated-conflict-card').first().waitFor();
+ assert.equal(await page.locator('.rg-illustrated-conflict-card').count(), 2);
  await page.evaluate(()=>{foundry.applications.api.DialogV2.wait=savedDialogWait;});
  // Other profile installers actually select the stable conflict / End Session flows.
  for(const profile of ['realm-guard-strict','mg1e','mg2e','torchbearer2e']) {

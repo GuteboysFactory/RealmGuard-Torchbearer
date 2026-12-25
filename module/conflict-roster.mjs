@@ -14,10 +14,16 @@ export async function chooseConflictRoster(types) {
   const previewId=beginConflictSetupPreview();
   const selected = { ranger: initialConflictRangers(), gm: [] };
   const custom = [];
-  const content = `<div class="rg-conflict-setup rg-conflict-setup-simple">
+  const content = `<div class="rg-conflict-setup rg-conflict-setup-simple rg-conflict-flow-setup">
     <div class="rg-conflict-setup-grid"><label>Conflict name<input name="name" value="Realm Guard Conflict" maxlength="100"></label><label>Conflict type<select name="type">${Object.entries(types).map(([id,type])=>`<option value="${id}">${esc(type.label)}</option>`).join("")}</select></label></div>
     <div class="rg-conflict-roster-columns">${["gm","ranger"].map(side=>`<section class="rg-conflict-roster" data-roster-side="${side}"><h3>${side==="gm"?"Opponents / GM":"Rangers / Players"}</h3><div data-roster-chips></div><label>Search characters or NPCs<input type="search" data-roster-search autocomplete="off" placeholder="Search by name…"></label><div data-roster-results></div>${side==="gm"?'<details class="rg-custom-opponent"><summary>Create temporary opponent</summary><label>Name<input data-custom-name maxlength="100" placeholder="Storm, pursuer, rival…"></label><label>Dice pool<input data-custom-rating type="number" min="1" max="30" step="1" value="4"></label><button type="button" data-custom-add>Add temporary opponent</button><small>Only exists in this conflict. No Actor or Contact is created.</small></details>':''}</section>`).join("")}</div>
-    <label>Player team Captain<select name="captainId" data-conflict-captain></select></label><label>Opposition controlled by<select name="oppositionControl"><option value="gm">GM</option><option value="player">Player Captain (PvP)</option></select></label><label>Opposition Captain<select name="oppositionCaptainId"></select></label>
+    <div class="rg-conflict-roster-columns">
+      <label>Opposition goal<input name="gmGoal" maxlength="160" placeholder="What does the opposition want?"></label>
+      <label>Ranger goal<input name="rangerGoal" maxlength="160" placeholder="What do the Rangers want?"></label>
+      <label>Opposition controlled by<select name="oppositionControl"><option value="gm">GM</option><option value="player">Player Captain (PvP)</option></select></label>
+      <label>Player team Captain<select name="captainId" data-conflict-captain></select></label>
+      <label data-opposition-captain hidden>Opposition Captain<select name="oppositionCaptainId"></select></label>
+    </div>
     <details><summary>Other conflict options</summary><label>Other conflict base<select name="otherBaseKey">${["health","will","nature","resources","circles"].map(key=>`<option value="${key}">${key}</option>`).join("")}</select></label></details>
   </div>`;
   let result;
@@ -25,6 +31,9 @@ export async function chooseConflictRoster(types) {
     render:(_event,dialog)=>{
       const root=dialog.element?.querySelector('.rg-conflict-setup-simple');if(!root||root.dataset.bound)return;root.dataset.bound="true";
       const actor=id=>game.actors.get(id)??custom.find(row=>row.id===id);
+      const setupControl=root.querySelector('[name="oppositionControl"]');
+      const oppositionCaptain=root.querySelector('[data-opposition-captain]');
+      setupControl.addEventListener("change",()=>{oppositionCaptain.hidden=setupControl.value!=="player";});
       const refresh=()=>{
         for(const side of ['gm','ranger']){
           const box=root.querySelector(`[data-roster-side="${side}"]`),term=box.querySelector('[data-roster-search]').value.trim().toLocaleLowerCase();
@@ -49,7 +58,7 @@ export async function chooseConflictRoster(types) {
       if(!selected.ranger.length||!selected.gm.length)return {error:'Select at least one participant on each side.'};
       const f=button.form.elements,captainId=f.captainId.value;if(!selected.ranger.includes(captainId))return {error:'Choose a participating captain.'};
       if(f.oppositionControl.value==="player"&&!selected.gm.includes(f.oppositionCaptainId.value))return {error:"Choose a player-owned opposition Captain."};
-      return {oppositionCaptainId:f.oppositionControl.value==="player"?f.oppositionCaptainId.value:null,name:f.name.value.trim()||'Realm Guard Conflict',type:f.type.value,participantIds:[...selected.ranger],opponentIds:[...selected.gm],temporaryOpponents:custom.filter(row=>selected.gm.includes(row.id)),captainId,otherBaseKey:f.otherBaseKey.value};
+      return {oppositionCaptainId:f.oppositionControl.value==="player"?f.oppositionCaptainId.value:null,name:f.name.value.trim()||'Realm Guard Conflict',type:f.type.value,participantIds:[...selected.ranger],opponentIds:[...selected.gm],temporaryOpponents:custom.filter(row=>selected.gm.includes(row.id)),captainId,otherBaseKey:f.otherBaseKey.value,gmGoal:f.gmGoal?.value.trim()??"",rangerGoal:f.rangerGoal?.value.trim()??""};
     }},{action:'cancel',label:'Cancel',callback:()=>null}]});
   } finally { await closeConflictSetupPreview(previewId); }
   if(result?.error){ui.notifications.warn(result.error);return chooseConflictRoster(types);}
