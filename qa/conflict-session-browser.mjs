@@ -12,12 +12,12 @@ const server = http.createServer(async (request,response) => {
   try {
     const url=new URL(request.url,'http://localhost');
     if(url.pathname==='/') { const manifest=JSON.parse(await fs.readFile(path.join(root,'system.json'),'utf8'));response.setHeader('Content-Type','text/html'); response.end(`<!doctype html><html><head>${manifest.styles.map(file=>`<link rel="stylesheet" href="/${file}">`).join('')}</head><body><div id="chat-sandbox"></div></body></html>`);return; }
-    const filename=path.resolve(root,'.'+decodeURIComponent(url.pathname));
+    const filename=path.resolve(root,'.'+decodeURIComponent(url.pathname.replace(/^\/systems\/realm-guard\//,'/')));
     if(!filename.startsWith(root))throw Error('Outside test root');
     let data=await fs.readFile(filename);
     if(url.pathname==='/module/conflicts.mjs'&&url.searchParams.has('sandbox'))data=Buffer.from(data.toString()+`\nexport { ${exportList} };\n`);
     if(url.pathname==='/module/end-session.mjs'&&url.searchParams.has('sandbox'))data=Buffer.from(data.toString()+'\nexport { collectCriteria, reviewAndApprove, applyAwards };\n');
-    response.setHeader('Content-Type',filename.endsWith('.mjs')?'text/javascript':filename.endsWith('.css')?'text/css':filename.endsWith('.svg')?'image/svg+xml':'application/octet-stream');response.end(data);
+    response.setHeader('Content-Type',filename.endsWith('.mjs')?'text/javascript':filename.endsWith('.css')?'text/css':filename.endsWith('.svg')?'image/svg+xml':filename.endsWith('.jpg')?'image/jpeg':'application/octet-stream');response.end(data);
   } catch(error) {response.statusCode=404;response.end(String(error));}
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -44,6 +44,17 @@ try {
    window.baseState=()=>({id:'conflict-test',active:true,name:'Journey to Rivendell',type:'chase',stage:'gmPlan',exchange:1,currentIndex:0,ranger:{participantIds:['ranger','ranger2'],captainId:'ranger',goal:'Reach shelter',goalReady:true,disposition:{start:8,current:8,rolled:true}},gm:{actorId:'enemy',goal:'Catch the patrol',goalReady:true,disposition:{start:8,current:8,rolled:true}},locks:{gm:false,ranger:false},revealed:[],rolls:{gm:null,ranger:null},effects:{gm:{nextDice:0,disabledGearIds:[],swordActions:{}},ranger:{nextDice:0,disabledGearIds:[],swordActions:{}}},weaponIds:{},actionCounts:{ranger:0,ranger2:0},log:[]});
    await conflict.setPublicState(baseState());conflict.renderConflictWindow(conflict.currentState(),{force:true});
  });
+ const attackCard = page.locator('.rg-card-deck [data-action-card="attack"]').first();
+ const attackNote = page.locator('#rg-gm-card-info-attack');
+ assert.equal(await attackNote.isVisible(), false);
+ await attackCard.hover();
+ assert.equal(await attackNote.isVisible(), true);
+ await attackCard.locator('img').evaluate(img => img.decode());
+ const waitingBacks = page.locator('.rg-side-plan.ranger .face-down img');
+ assert.equal(await waitingBacks.count(), 3);
+ assert.deepEqual(await waitingBacks.evaluateAll(images => [...new Set(images.map(image => image.getAttribute('src')))]), [
+   'systems/realm-guard/assets/ui/conflict-cards/ranger-back.jpg'
+ ]);
  // Planning retains scroll / expanded information and user-selected size.
  await page.evaluate(()=>{const root=document.querySelector('#rg-conflict-window');root.style.width='820px';root.style.height='550px';root.style.left='10px';root.style.top='10px';root.style.transform='none';const body=root.querySelector('.rg-conflict-body');body.scrollTop=180;root.querySelector('.rg-conflict-instructions').open=true;window.beforeScroll=body.scrollTop;});
  await page.locator('.rg-card-deck [data-action-card="attack"]').first().dispatchEvent('click');
@@ -332,6 +343,8 @@ try {
    const pair = state.revealed[0];
    await conflict.gmApplyActionRoll({ side: 'gm', exchange: 1, actionIndex: 0, roll: { actorId: pair.gmActorId, successes: 0, pool: 1, faces: [1] } }, state);
    await conflict.gmApplyActionRoll({ side: 'ranger', exchange: 1, actionIndex: 0, roll: { actorId: pair.rangerActorId, successes: 4, pool: 4, faces: [4, 4, 4, 4] } }, state);
+   if (conflict.currentState().gm.disposition.current !== 8) throw new Error('Disposition changed before the GM approved the result');
+   await conflict.handleWindowAction('confirm-result', undefined, conflict.currentState());
    const next = conflict.currentState();
    if (next.stage !== 'ready' || next.currentIndex !== 1) throw new Error('The first Argument action must advance');
    if (next.gm.disposition.current !== 4 || next.gm.individualDisposition[pair.gmActorId].current !== 0) throw new Error('Opposition damage must reconcile with the GM allocation');
@@ -435,6 +448,72 @@ try {
  await page.evaluate(async()=>{game.user=fx.gm;const s=baseState();s.id='stable-solo';s.stage='disposition';s.ranger.participantIds=['ranger'];s.dispositionAllocationRequired=false;s.equipmentRequired=true;s.gm.disposition={start:0,current:0,rolled:false};s.ranger.disposition={start:0,current:0,rolled:false};await conflict.setPublicState(s);await conflict.gmApplyDisposition({side:'gm',disposition:6},s);await conflict.gmApplyDisposition({side:'ranger',disposition:7},conflict.currentState());});
  assert.equal(await page.evaluate(()=>conflict.currentState().stage),'equipment');assert.equal(await page.locator('[data-conflict-action="allocate-disposition"]').count(),0);
  if(process.env.PLAYTEST_SCREENSHOT)await page.screenshot({path:process.env.PLAYTEST_SCREENSHOT.replace(/\.png$/,'-shared-disposition.png')});
+ // The redesigned Conflict uses the standard roll form with an inline source picker.
+ await page.evaluate(async () => {
+   game.user = fx.gm;
+   const state = baseState();
+   state.id = "new-conflict";
+   state.reviewActions = true;
+   state.stage = "action";
+   state.revealed = [{ index: 0, gmAction: "attack", rangerAction: "attack", gmActorId: "enemy", rangerActorId: "ranger", gmMode: "independent", rangerMode: "independent" }];
+   await conflict.setPublicState(state);
+   await conflict.setPrivateState({ conflictId: state.id, gmPlan: [], rangerPlan: [] });
+   game.user = fx.player;
+   window.inlineConflictRoll = conflict.rollCurrentAction("ranger", state);
+ });
+ const conflictSource = page.locator('[name="conflictSource"]');
+ await conflictSource.waitFor();
+ assert.match(await conflictSource.locator('option:checked').textContent(), /Scout.*Suggested/);
+ await page.locator('[name="extraDice"]').fill('2');
+ await conflictSource.selectOption('fighter');
+ assert.match(await page.locator('.rg-conflict-standard-roll .rg-roll-dialog-head').textContent(), /Fighter/);
+ assert.equal(await page.locator('[name="extraDice"]').inputValue(), '2');
+ assert.equal(await page.locator('[name="tapNature"]').isDisabled(), true);
+ await page.locator('[data-dialog-action="cancel"]').click();
+ await page.evaluate(() => inlineConflictRoll);
+
+ // Confirming a result is a separate GM step.
+ await page.evaluate(async () => {
+   game.user = fx.gm;
+   const state = conflict.currentState();
+   await conflict.gmApplyActionRoll({ side:"gm", roll:{actorId:"enemy",successes:1,faces:[4]} }, state);
+   await conflict.gmApplyActionRoll({ side:"ranger", roll:{actorId:"ranger",successes:4,faces:[4,4,4,4]} }, state);
+   game.user = fx.player;
+   await conflict.handleWindowAction("confirm-result", undefined, conflict.currentState());
+   conflict.renderConflictWindow(conflict.currentState(), { force:true });
+ });
+ assert.equal(await page.locator('[data-conflict-action="confirm-result"]').count(), 0);
+ assert.deepEqual(await page.evaluate(() => [conflict.currentState().stage, conflict.currentState().gm.disposition.current]), ["action", 8]);
+ const revealedCard = page.locator('.rg-current-action .rg-illustrated-conflict-card img').first();
+ await revealedCard.evaluate(img => img.decode());
+ await page.evaluate(async () => {
+   game.user = fx.gm;
+   const state = conflict.currentState();
+   await Promise.all([
+     conflict.handleWindowAction("confirm-result", undefined, state),
+     conflict.handleWindowAction("confirm-result", undefined, state)
+   ]);
+ });
+ assert.deepEqual(await page.evaluate(() => {
+   const current = conflict.currentState();
+   return [current.stage, current.currentIndex, current.gm.disposition.current, current.ranger.disposition.current];
+ }), ["ready", 1, 4, 7]);
+ await page.evaluate(async () => {
+   const state = conflict.currentState();
+   state.stage = "action";
+   state.revealed.push({ index:1, gmAction:"attack", rangerAction:"attack", gmActorId:"enemy", rangerActorId:"ranger2", gmMode:"independent", rangerMode:"independent" });
+   await conflict.setPublicState(state);
+   await conflict.gmApplyActionRoll({ side:"gm", roll:{actorId:"enemy",successes:0,faces:[1]} }, state);
+   fx.dialogs.push(4);
+   foundry.applications.api.DialogV2.wait = savedDialogWait;
+   await conflict.handleWindowAction("correct-roll", "ranger", conflict.currentState());
+   if (!conflict.currentState().rolls.ranger.manualEntry) throw new Error("Missing manual Conflict roll");
+   await conflict.handleWindowAction("confirm-result", undefined, conflict.currentState());
+ });
+ assert.deepEqual(await page.evaluate(() => {
+   const current = conflict.currentState();
+   return [current.stage, current.gm.disposition.current, current.outcome.winner];
+ }), ["compromise", 0, "ranger"]);
  await page.evaluate(()=>{foundry.applications.api.DialogV2.wait=savedDialogWait;});
  // Other profile installers actually select the stable conflict / End Session flows.
  for(const profile of ['realm-guard-strict','mg1e','mg2e','torchbearer2e']) {

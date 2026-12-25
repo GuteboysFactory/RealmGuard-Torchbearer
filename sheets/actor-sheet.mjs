@@ -1111,12 +1111,18 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
   }
 
   static async _openRollDialog(role, options = {}) {
-    const response = options.response;
-    let prepared = response ? null : RealmGuardActorSheet._prepareRollDialog.call(this, role, options);
+    const { response, conflictSources } = options;
+    const hasSourcePicker = Boolean(response || conflictSources);
+    let prepared = hasSourcePicker ? null : RealmGuardActorSheet._prepareRollDialog.call(this, role, options);
     let selection;
     const cancel = { action: "cancel", label: "Cancel", icon: "fa-solid fa-xmark", callback: () => ({ cancelled: true }) };
     const submit = async (event, button) => {
-      if (!response) return prepared.submit(event, button);
+      if (!hasSourcePicker) return prepared.submit(event, button);
+      if (conflictSources) {
+        if (!prepared || !selection) return null;
+        const result = await prepared.submit(event, button);
+        return result ? { source: selection, options: result } : null;
+      }
       if (!prepared || !selection?.actor.isOwner) return null;
       const { actor, source } = selection;
       if (!response.choicesFor(actor).some(choice => choice.id === source.id)) return null;
@@ -1125,13 +1131,35 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     };
     try {
       const result = await foundry.applications.api.DialogV2.wait({
-        window: { title: response ? `Respond · ${options.replyContext.label}` : `Realm Guard · Roll ${role.name}`, resizable: true },
+        window: { title: response ? `Respond · ${options.replyContext.label}` : `Realm Guard · ${conflictSources?.title ?? `Roll ${role.name}`}`, resizable: true },
         content: response
           ? `<div class="rg-roll-dialog rg-roll-response">${rollSourcePickerHtml(response.actors)}<div class="rg-roll-response-options" hidden></div></div>`
-          : prepared.content,
+          : conflictSources ? `<div class="rg-roll-dialog rg-roll-conflict-source"><label>Skill or Ability<select name="conflictSource">${conflictSources.choices.map(source => {
+            const label = source.rating || source.kind === "ability" || source.id === "@nature" ? `${source.rating}D` : "Beginner's Luck";
+            return `<option value="${foundry.utils.escapeHTML(source.id)}">${foundry.utils.escapeHTML(source.name)} · ${label}${source.id === conflictSources.suggestedId ? " · Suggested" : ""}</option>`;
+          }).join("")}</select></label><div class="rg-roll-conflict-options"></div></div>` : prepared.content,
         modal: false, rejectClose: false,
         ...(response || legacyMixedPolishEnabled() ? { position: { width: Math.min(640, (globalThis.innerWidth ?? 680)-32) } } : {}),
         render: (_event, dialog) => {
+          if (conflictSources) {
+            const picker = dialog.element.querySelector('[name="conflictSource"]');
+            const detail = dialog.element.querySelector(".rg-roll-conflict-options");
+            const showSource = () => {
+              const extra = detail.querySelector('[name="extraDice"]')?.value;
+              prepared?.cleanup();
+              prepared = null;
+              selection = conflictSources.choices.find(source => source.id === picker.value);
+              if (!selection) return detail.replaceChildren();
+              const { role: selectedRole, ...sourceOptions } = conflictSources.optionsFor(selection);
+              prepared = RealmGuardActorSheet._prepareRollDialog.call(this, selectedRole, { ...options, ...sourceOptions });
+              detail.innerHTML = prepared.content;
+              if (extra != null) detail.querySelector('[name="extraDice"]').value = extra;
+              prepared.render(dialog);
+            };
+            picker.onchange = showSource;
+            showSource();
+            return;
+          }
           if (!response) return prepared.render(dialog);
           const root = dialog.element.querySelector(".rg-roll-response");
           const details = root.querySelector(".rg-roll-response-options");
@@ -1167,7 +1195,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
     const target = game.user.targets.size === 1 ? [...game.user.targets][0] : null;
     const opponent = target?.actor ?? null;
     const oppositionOptions = versus && opponent ? RealmGuardActorSheet._availableVersusOpposition(role.name, opponent) : [];
-    const targetText = npcObstacle ? "Sets the players’ Ob" : replyContext ? `Reply · ${foundry.utils.escapeHTML(replyContext.label)}` : versus
+    const targetText = conflictContext ? foundry.utils.escapeHTML(conflictContext.title) : npcObstacle ? "Sets the players’ Ob" : replyContext ? `Reply · ${foundry.utils.escapeHTML(replyContext.label)}` : versus
       ? (opponent ? `Target: ${foundry.utils.escapeHTML(opponent.name)}` : "No single target selected — manual Obstacle will be used.")
       : "Standard test";
     const versusAbility = abilityKey && (!circlesContext || circlesContext.mode === "standard");
@@ -1282,7 +1310,7 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
         ${conflictContext?.swordChoice ? `<label><input type="checkbox" name="lockSword"> Declare Sword +1D for ${foundry.utils.escapeHTML(conflictContext.actionLabel)} this conflict</label>` : ""}
         ${versusChoice}
         <div class="rg-obstacle-panel"><div class="rg-roll-dialog-grid rg-roll-core-fields">
-          ${npcObstacle ? "" : `<div class="rg-roll-field rg-roll-field-obstacle"><div class="rg-roll-field-head"><span>Obstacle <span class="rg-help-tip" title="Obstacle (Ob) is the number of successes required. Skill factors can set the exact value; the GM may always adjust it.">?</span></span><input type="number" name="obstacle" min="0" max="10" value="${initialObstacle}" ${obReadonly}></div>${obStatus}<small class="rg-obstacle-guide" data-rg-obstacle-guide>${foundry.utils.escapeHTML(obstacleDifficultyText(initialObstacle))}</small></div>`}
+          ${npcObstacle || conflictContext?.hideObstacle ? "" : `<div class="rg-roll-field rg-roll-field-obstacle"><div class="rg-roll-field-head"><span>Obstacle <span class="rg-help-tip" title="Obstacle (Ob) is the number of successes required. Skill factors can set the exact value; the GM may always adjust it.">?</span></span><input type="number" name="obstacle" min="0" max="10" value="${initialObstacle}" ${obReadonly}></div>${obStatus}<small class="rg-obstacle-guide" data-rg-obstacle-guide>${foundry.utils.escapeHTML(obstacleDifficultyText(initialObstacle))}</small></div>`}
           <div class="rg-roll-field rg-roll-field-modifier"><div class="rg-roll-field-head"><span>Modifier (automatic) <span class="rg-help-tip" title="Read-only. Automatic dice changes from active Conditions and other system effects. Custom Conditions are included when configured for this roll.">?</span></span><input type="number" name="automaticModifier" value="${automaticModifier}" readonly></div><small class="rg-auto-modifier-breakdown">${modifierBreakdown}</small><input type="hidden" name="modifier" value="${Number(modifier) || 0}"></div>
           <div class="rg-roll-field rg-roll-field-extra"><div class="rg-roll-field-head"><span>Extra Dice <span class="rg-help-tip" title="Manual or situational bonus dice. Use this only when a GM ruling, gear effect or special circumstance grants extra dice. Conditions belong under Modifier; accepted Help is tracked in Teamwork.">?</span></span><input type="number" name="extraDice" min="0" value="0" ></div><small>Manual / situational bonus dice only.</small></div>
         </div></div>
@@ -1298,6 +1326,15 @@ export class RealmGuardActorSheet extends HandlebarsApplicationMixin(ActorSheetV
       content,
       rollLabel: review ? "Roll when Ob is approved" : "Roll",
       render: dialog => { if (legacyTargets) bindLegacyRollTargets(dialog, this.actor, id => setTeamworkOpponent(teamworkSessionId, id), () => teamworkWaiting(teamworkSessionId)); compactLegacyRollDialog(dialog);
+        if (conflictContext) {
+          const tap = dialog.element?.querySelector('[name="tapNature"], [name="doubleTapNature"]');
+          const spend = dialog.element?.querySelector('[name="persona"]');
+          if (tap && spend) tap.addEventListener("change", () => {
+            const available = Math.max(0, personaValue - Number(tap.checked && !tap.disabled));
+            for (const option of spend.options) option.disabled = Number(option.value) > available;
+            if (Number(spend.value) > available) spend.value = String(Math.min(3, available));
+          });
+        }
         if (legacyMixedPolishEnabled()) {
           const traitSelect = dialog.element?.querySelector('[name="traitId"]');
           const traitMode = dialog.element?.querySelector('[name="traitMode"]');

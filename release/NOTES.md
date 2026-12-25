@@ -1,8 +1,8 @@
-# 1.13.20 — Conflict reliability and GM controls
+# 1.13.21 — Legacy Mixed Conflict
 
-- The GM who locks the Opposition cards now receives the Rangers' plan in the same browser and flips the cards there. A repeated Flip cannot advance the same action twice. Before the first reveal, the GM can restart card planning while keeping goals, Disposition and equipment.
-- The GM can distribute shared Opposition Disposition between its participants. Damage and recovery reconcile the team total with individual values. Participants with no Disposition are excluded from action selection.
-- In **Equipment**, the GM can follow the Rangers' choices as they happen, change a selection, create a **Custom** tool or confirm the Rangers' equipment. Draft changes appear for the Ranger captain and the GM before confirmation.
-- Talent descriptions use larger, higher-contrast text and display in full across the character layouts. The GM can correct **Spent Fate** and **Spent Persona** without changing current balances, and reset one locked Trait during the session.
+- Choose illustrated Attack, Defend, Feint and Maneuver cards. Hover, focus or open the information button for a short explanation. The Ranger and Opposition decks each use a uniform back until the GM flips a pair.
+- Starting Disposition and action rolls use the standard roll window. It suggests a Skill where the conflict type and action provide one, with alternatives selectable in the same window.
+- The GM can record a table roll or correct successes before confirming an action. Disposition changes on confirmation. Compromise opens when either side reaches zero Disposition.
+- Conflicts already in progress keep their existing resolution flow. Other rule profiles keep their previous Conflict workflow.
 
-QA51 covered the Conflict and character sheet workflows in browser fixtures. Native multiplayer testing for this patch is pending.
+The Conflict browser fixture and regression suite cover the new workflow. Native multiplayer testing for this patch is pending. The Trait option that gives the opponent +2D is not available in the Conflict roll window.
