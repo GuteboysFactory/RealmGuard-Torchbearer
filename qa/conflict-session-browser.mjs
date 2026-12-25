@@ -136,6 +136,24 @@ try {
  assert.equal(await page.evaluate(()=>conflict.currentState().stage),'compromise');
  assert.equal(await page.evaluate(()=>conflict.currentState().compromise.text),'Keep these outcome notes');
  assert.equal(await page.evaluate(()=>game.actors.get('ranger').getFlag('realm-guard','conflictTools').length),1);
+ // Full victory and ties must not prompt either user to make concessions.
+ for (const [remaining,title] of [[4,'No Compromise'],[3,'Minor Compromise'],[2,'Compromise'],[1,'Major Compromise'],[0,'Conflict Tie']]) {
+   const needsDeal = remaining > 0 && remaining < 4;
+   for (const role of ['player','gm']) {
+     await page.evaluate(({remaining,role})=>{
+       game.user=fx[role];
+       const s=baseState();
+       s.stage='compromise';s.outcome={winner:remaining?'gm':'tie'};
+       s.gm.disposition={start:4,current:remaining};s.ranger.disposition={start:5,current:0};
+       conflict.renderConflictWindow(s,{force:true});
+     },{remaining,role});
+     const panel=page.locator('.rg-compromise-panel');
+     assert.equal(await panel.locator('h3').textContent(),title);
+     assert.equal((await panel.innerText()).includes('concession'),needsDeal);
+     if(role==='player') assert.equal((await panel.innerText()).includes('Agree on'),needsDeal);
+     else assert.equal((await panel.innerText()).includes('Outcome notes (optional)'),!needsDeal);
+   }
+ }
  // Outcome naming uses every actual participant, including ephemeral weather,
  // PCs on either side, and NPCs; the same names must reach the final chat card.
  for(const scenario of [
@@ -150,6 +168,8 @@ try {
    assert.equal(await page.locator('.rg-compromise-panel danger').count(),0,'Names are escaped');
    if (process.env.PLAYTEST_SCREENSHOT) await page.locator('.rg-conflict-flow[data-stage="compromise"]').screenshot({path:process.env.PLAYTEST_SCREENSHOT.replace(/\.png$/, '-compromise.png')});
    await page.evaluate(async()=>{document.querySelector('#rg-conflict-compromise-text').value='Agreed outcome';await conflict.finishConflict(conflict.currentState());});
+   const grade=await page.evaluate(()=>conflict.currentState().compromise.grade);
+   assert.equal(await page.locator('.rg-conflict-complete-card .rg-conflict-compromise-summary b').last().textContent(),grade==='none'?'Outcome notes':'Compromise');
    assert.equal(await page.locator('.rg-conflict-complete-card .rg-conflict-outcome strong').last().textContent(),scenario.names);
  }
  // Skill creation and the actual Item-sheet submit route retain explicit ability / corrected ticks.
@@ -275,6 +295,7 @@ try {
  await page.locator('[name="type"]').selectOption('argument');
  await page.locator('[name="gmGoal"]').fill('Delay the council');
  await page.locator('[name="rangerGoal"]').fill('Get the council’s support');
+ assert.deepEqual(await page.locator('.rg-conflict-roster h3').evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el).color)),Array(2).fill('rgb(241, 207, 145)'));
  if (process.env.PLAYTEST_CONFLICT_PREVIEW) await page.locator('#qa3-dialog form').screenshot({path:process.env.PLAYTEST_CONFLICT_PREVIEW.replace(/\.png$/, '-setup.png')});
  await page.locator('[data-dialog-action="start"]').click();await page.evaluate(()=>startPromise);
  assert.equal(await page.locator('.rg-conflict-flow [aria-current="step"]').textContent(), 'Disposition');
@@ -306,6 +327,12 @@ try {
  for(const id of opponentIds){await page.locator(`[data-conflict-custom-tool-actor="${id}"]`).click();await page.locator('#qa3-dialog [name="name"]').fill(`Custom tool ${id}`);await page.locator('#qa3-dialog [name="value"]').fill('1');await page.locator('[data-dialog-action="save"]').click();}
  await page.locator('[data-conflict-action="lock-equipment"][data-side="gm"]').click();
  await page.evaluate(()=>{game.user=fx.player;const s=conflict.currentState();for(const id of s.ranger.participantIds){game.actors.get(id).items.push({id:'boots',type:'gear',name:'Travel boots',system:{inventory:{mode:'worn'}}});}game.socket.emit=(_channel,message)=>{window.lastIntent=message;};conflict.renderConflictWindow(s,{force:true});});
+ await page.locator('.rg-equipment-step').getByText('Equipment confirmed').waitFor({timeout:3000});
+ assert.equal(await page.locator('.rg-equipment-step').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(37, 34, 26)');
+ for(const selector of ['.rg-equipment-row b','.rg-equipment-row span','.rg-equipment-step section p']){
+   assert.equal(await page.locator(selector).first().evaluate(el=>getComputedStyle(el).color),'rgb(242, 231, 208)');
+ }
+ if(process.env.PLAYTEST_CONFLICT_PREVIEW) await page.locator('.rg-equipment-step').screenshot({path:process.env.PLAYTEST_CONFLICT_PREVIEW.replace(/\.png$/,'-equipment.png')});
  const rangerIds=await page.evaluate(()=>conflict.currentState().ranger.participantIds);
  const rangerSelect = id => page.locator(`[data-conflict-weapon-actor="${id}"][data-side="ranger"]`);
  const rangerConfirm = page.locator('[data-conflict-action="lock-equipment"][data-side="ranger"]');

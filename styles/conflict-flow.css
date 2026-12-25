@@ -111,6 +111,20 @@
 }
 .rg-conflict-flow .rg-conflict-plans { grid-template-columns: minmax(0, 1fr); margin: 0; }
 .rg-conflict-flow .rg-side-plan { gap: 6px; border: 0; padding: 0; background: none; }
+/* Keep the shared parchment defaults out of the Legacy Mixed table. */
+.rg-conflict-flow .rg-equipment-step {
+  background: var(--rg-flow-paper);
+  color: var(--rg-flow-ink);
+  padding: 0;
+  border: 0;
+}
+.application.rg-flow-dialog .rg-conflict-roster h3,
+.rg-conflict-flow .rg-equipment-step :is(h3,h4) {
+  color: var(--rg-flow-gold);
+  text-shadow: none;
+}
+.rg-conflict-flow .rg-equipment-step :is(p,summary,.rg-equipment-row) { color: var(--rg-flow-ink); }
+.rg-conflict-flow .rg-equipment-row > span { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .rg-conflict-flow .rg-equipment-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-block: 8px; align-items: center; }
 .rg-conflict-flow .rg-equipment-row > b { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .rg-conflict-flow .rg-plan-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

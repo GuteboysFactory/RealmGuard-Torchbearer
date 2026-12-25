@@ -1,7 +1,7 @@
-# 1.13.23 — Legacy Mixed Conflict table
+# 1.13.24 — Legacy Mixed Conflict readability and outcomes
 
-- Legacy Mixed now opens a dark Conflict table with two team panels, a progress indicator and a dedicated area for the current step.
-- Choose a numbered slot, assign the acting character and select an illustrated action card. Replace or clear individual choices before locking the plan. Each side has its own card backs.
-- Setup and Conflict rolls use the same dark theme. Other rolls keep their usual appearance.
+- Setup now shows both team headings in gold against the dark panels.
+- Equipment uses the dark table theme throughout. Participant names, selected tools and confirmation messages remain readable after locking a choice.
+- Full victories and ties now offer optional outcome notes. Only results requiring a compromise ask players to agree on a concession. The final chat card labels outcome notes accordingly.
 
-The browser test uses simulated Foundry clients. Live multiplayer validation is still pending. The Trait option to give the opponent +2D remains unavailable in Conflict.
+Browser tests cover all five outcomes from GM and player perspectives. Live multiplayer validation is pending.
